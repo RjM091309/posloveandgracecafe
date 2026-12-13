@@ -57,9 +57,17 @@ The PC has no working Python and no `gh`. Use Node for scripts.
 - Menus, Analytics and Settings are for owners only (`_ownerTabs` in `lib/main.dart`). `_tabs` is indexed by position there, in the badges and in `?tab=`.
 - Every screen must fit from 360x640 to 1366x768, upright and sideways. `test/widget_test.dart` checks this.
 
+## Printing
+
+- Hardware: JK-5802H (58 mm, USB + Bluetooth) with the MC405 cash drawer plugged into the printer. The drawer has no link of its own.
+- `lib/printing/escpos.dart` builds the bytes and must say the same as `ReceiptView`. Paper text is plain ASCII: `plain()` turns ₱ into P and ñ into n.
+- `lib/printing/printer_link.dart` talks to `MainActivity.kt` over Bluetooth serial. Android only; elsewhere `CafeStore.link` is null and nothing prints. USB is not supported.
+- The chosen printer is saved on the tablet by the Kotlin side, not in settings or backups.
+- A printer problem must never block or undo a sale. Never say something printed unless the send worked. The printer does not report empty paper.
+- **Not yet tried on the real printer** (written 2026-12-13). Remove this line once it has been.
+
 ## Not real yet
 
-- **Printing and the cash drawer are a demo.** "Receipt sent to printer" only shows a message, and "Connected (demo)" in Settings is a plain switch. There is no printer code or plugin.
 - `Outbox` waits in memory only: with a server, unsent changes are lost if the app closes.
 - The server API has no login yet.
 

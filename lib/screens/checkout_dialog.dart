@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -23,6 +24,47 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
   /// Whole pesos typed on the keypad.
   int _cash = 0;
   Order? _paid;
+
+  bool _printing = false;
+
+  /// Why the last try failed.
+  String? _problem;
+  bool _receiptSent = false;
+  bool _drawerSent = false;
+
+  Future<void> _print(Order order, {required bool receipt, required bool drawer}) async {
+    final store = Cafe.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _printing = true;
+      _problem = null;
+    });
+    String? problem;
+    try {
+      await switch ((receipt, drawer)) {
+        (true, true) => store.openDrawerAndPrint(order),
+        (true, false) => store.printReceipt(order),
+        _ => store.openDrawer(),
+      };
+    } on PrinterException catch (e) {
+      problem = e.message;
+    }
+    if (!mounted) {
+      // The cashier has moved on to the next order but still needs to know.
+      if (problem != null && messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('Order #${order.number}: $problem')));
+      }
+      return;
+    }
+    setState(() {
+      _printing = false;
+      _problem = problem;
+      if (problem == null) {
+        _receiptSent |= receipt;
+        _drawerSent |= drawer;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) => Dialog(
@@ -175,6 +217,11 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                   final order = widget.order ?? store.placeOrder();
                   store.payOrder(order, method: _method, discount: discount, tendered: tendered);
                   setState(() => _paid = order);
+                  final p = store.printer;
+                  final drawer = isCash && p.openDrawer;
+                  if (store.device != null && (p.autoPrint || drawer)) {
+                    _print(order, receipt: p.autoPrint, drawer: drawer);
+                  }
                 }
               : null,
           child: Text(isCash ? 'Complete sale' : 'Payment received'),
@@ -215,20 +262,20 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
           ),
         ),
         const SizedBox(height: 8),
-        if (cash && p.openDrawer)
-          status(Icons.point_of_sale, p.connected ? 'Cash vault opened' : 'Open the vault with its key'),
-        if (!p.connected)
-          status(Icons.print_disabled_outlined, 'Printer is not connected')
-        else if (p.autoPrint)
-          status(Icons.receipt_long_outlined, 'Receipt sent to printer'),
+        if (_printing) status(Icons.print_outlined, 'Sending to the printer'),
+        if (_problem != null) ...[const SizedBox(height: 10), Warning('The printer did not work', _problem!)],
+        if (store.device == null) status(Icons.print_disabled_outlined, 'No printer is set up'),
+        if (cash && p.openDrawer && !_printing)
+          status(Icons.point_of_sale, _drawerSent ? 'Open signal sent to the cash vault' : 'Open the vault with its key'),
+        if (_receiptSent && !_printing && _problem == null) status(Icons.receipt_long_outlined, 'Receipt sent to printer'),
         if (widget.order == null) status(Icons.coffee_outlined, 'Sent to the barista queue'),
         const SizedBox(height: 24),
         FilledButton(onPressed: () => Navigator.pop(context), child: Text(widget.order == null ? 'New order' : 'Done')),
         const SizedBox(height: 8),
         OutlinedButton.icon(
-          onPressed: p.connected ? () => toast(context, 'Receipt #${order.number} sent to printer') : null,
+          onPressed: store.device == null || _printing ? null : () => _print(order, receipt: true, drawer: false),
           icon: const Icon(Icons.print_outlined, size: 20),
-          label: Text(p.autoPrint ? 'Print another copy' : 'Print receipt'),
+          label: Text(_receiptSent ? 'Print another copy' : 'Print receipt'),
         ),
       ],
     );

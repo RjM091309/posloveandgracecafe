@@ -292,7 +292,7 @@ Expense expenseFromJson(Json j) => Expense(
   fromVault: _bool(j['fromVault']),
 );
 
-/// Whether a printer is connected belongs to the tablet, so it is left out.
+/// Which printer is used belongs to the tablet, so it is left out.
 Json settingsToJson(ShopSettings s, PrinterSettings p) => {
   'payLater': s.payLater,
   'methods': [for (final m in s.methods) m.name],

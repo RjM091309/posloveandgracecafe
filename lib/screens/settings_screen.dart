@@ -7,6 +7,7 @@ import '../api/cafe_api.dart';
 import '../api/local_db.dart';
 import '../api/shop_data.dart' show dayText;
 import '../models.dart';
+import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -216,13 +217,87 @@ class _Receipt extends StatelessWidget {
   }
 }
 
-class _Printer extends StatelessWidget {
+class _Printer extends StatefulWidget {
   const _Printer();
+
+  @override
+  State<_Printer> createState() => _PrinterState();
+}
+
+class _PrinterState extends State<_Printer> {
+  bool _busy = false;
+
+  /// Shows what [work] answers, or why it failed.
+  Future<void> _run(Future<String?> Function() work) async {
+    setState(() => _busy = true);
+    String? text;
+    try {
+      text = await work();
+    } on PrinterException catch (e) {
+      text = e.message;
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (text != null) toast(context, text);
+  }
+
+  Future<String?> _choose() async {
+    final store = Cafe.of(context);
+    final found = await store.link!.paired();
+    if (!mounted) return null;
+    final picked = await showDialog<PrinterDevice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Choose the printer'),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Not listed? Turn the printer on and pair it in Bluetooth settings first. The PIN is often 0000 or 1234.',
+                  style: T.small,
+                ),
+                const SizedBox(height: 8),
+                for (final d in found)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.bluetooth),
+                    title: Text(d.name, style: T.strong),
+                    subtitle: Text(d.address, style: T.small),
+                    onTap: () => Navigator.pop(context, d),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          OutlinedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _run(() async {
+                await store.link!.openBluetoothSettings();
+                return null;
+              });
+            },
+            child: const Text('Bluetooth settings'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null) return null;
+    await store.chooseDevice(picked);
+    return '${picked.name} chosen. Print a test receipt to check it.';
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
     final p = store.printer;
+    final chosen = store.device;
     Widget device(IconData icon, String name, String note, Widget tag) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -251,24 +326,44 @@ class _Printer extends StatelessWidget {
             device(
               Icons.print_outlined,
               '${p.paperMm} mm thermal printer',
-              'Prints receipts',
-              p.connected ? const Tag('Connected') : const Tag.bad('Not connected'),
+              store.link == null ? 'Works only in the Android app' : chosen?.name ?? 'Prints receipts over Bluetooth',
+              chosen == null ? const Tag.bad('Not set up') : const Tag('Chosen'),
             ),
             device(
               Icons.point_of_sale,
               'MC405 cash vault',
               '5 bill and 5 coin slots. Opens through the printer.',
-              p.connected ? const Tag('Ready') : const Tag.bad('Key only'),
+              chosen == null ? const Tag.bad('Key only') : const Tag('Through printer'),
             ),
-            _Toggle('Connected (demo)', p.connected, (v) => store.updatePrinter((p) => p.connected = v)),
             const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: p.connected ? () => toast(context, 'Test receipt sent to printer') : null,
-                icon: const Icon(Icons.print_outlined, size: 20),
-                label: const Text('Print test receipt'),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: store.link == null || _busy ? null : () => _run(_choose),
+                  child: Text(chosen == null ? 'Choose printer' : 'Change printer'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: chosen == null || _busy
+                      ? null
+                      : () => _run(() async {
+                          await store.printTest();
+                          return 'Test receipt sent to printer';
+                        }),
+                  icon: const Icon(Icons.print_outlined, size: 20),
+                  label: const Text('Print test receipt'),
+                ),
+                OutlinedButton(
+                  onPressed: chosen == null || _busy
+                      ? null
+                      : () => _run(() async {
+                          await store.openDrawer();
+                          return 'Open signal sent to the cash vault';
+                        }),
+                  child: const Text('Test cash vault'),
+                ),
+              ],
             ),
           ],
         ),

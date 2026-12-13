@@ -380,9 +380,9 @@ class ShopSettings {
   int discountPercent = 20;
 }
 
-/// The MC405 drawer opens through the printer's cable, so it needs the printer.
+/// What every receipt says, and what happens after a sale. Which printer is used
+/// belongs to the tablet, so it is kept apart.
 class PrinterSettings {
-  bool connected = true;
   int paperMm = 58;
   bool autoPrint = true;
   bool openDrawer = true;

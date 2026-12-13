@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'api/cafe_api.dart';
 import 'api/local_db.dart';
 import 'models.dart';
+import 'printing/printer_link.dart';
 import 'screens/analytics_screen.dart';
 import 'screens/ingredients_screen.dart';
 import 'screens/login_screen.dart';
@@ -30,7 +31,8 @@ void main() {
       : kIsWeb
       ? null
       : LocalDb(starter: () => (CafeStore()..clearSamples()).data);
-  final store = CafeStore(api: api);
+  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  final store = CafeStore(api: api, link: android ? BluetoothPrinter() : null);
   // `?fresh` in the preview's address shows what a new install starts with.
   if (api == null && Uri.base.queryParameters.containsKey('fresh')) store.clearSamples();
   runApp(CafeApp(store: store));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models.dart';
+import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -36,6 +37,17 @@ class _VaultScreenState extends State<VaultScreen> {
     } else {
       store.moveCash(reason, cashIn ? amount : -amount);
     }
+  }
+
+  Future<void> _open() async {
+    final store = Cafe.of(context);
+    var text = 'Open signal sent to the cash vault';
+    try {
+      await store.openDrawer();
+    } on PrinterException catch (e) {
+      text = '${e.message} Open the vault with its key.';
+    }
+    if (mounted) toast(context, text);
   }
 
   @override
@@ -95,12 +107,7 @@ class _VaultScreenState extends State<VaultScreen> {
         OutlinedButton(onPressed: () => _move(cashIn: true), child: const Text('Cash in')),
         OutlinedButton(onPressed: () => _move(cashIn: false), child: const Text('Cash out')),
         FilledButton(
-          onPressed: () => toast(
-            context,
-            store.printer.connected
-                ? 'Open signal sent to the cash vault'
-                : 'Printer is not connected. Open the vault with its key.',
-          ),
+          onPressed: _open,
           child: const Text('Open vault'),
         ),
       ],

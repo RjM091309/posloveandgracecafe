@@ -1,10 +1,13 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import 'api/cafe_api.dart';
 import 'api/shop_data.dart';
 import 'models.dart';
+import 'printing/escpos.dart';
+import 'printing/printer_link.dart';
 
 /// All app state. Screens only talk to its methods.
 ///
@@ -12,7 +15,8 @@ import 'models.dart';
 /// a server, it starts from what is saved there, applies every change at once,
 /// and saves it in the background.
 class CafeStore extends ChangeNotifier {
-  CafeStore({this.api}) {
+  CafeStore({this.api, this.link}) {
+    _loadDevice();
     if (api == null) {
       _seed();
     } else {
@@ -82,7 +86,7 @@ class CafeStore extends ChangeNotifier {
       ..clear()
       ..addAll(d.dailySales);
     settings = d.settings;
-    printer = d.printer..connected = printer.connected;
+    printer = d.printer;
     _lastNumber = d.lastOrderNumber;
     fill(staff, d.staff);
     user = staff.where((s) => s.id == user?.id).firstOrNull;
@@ -680,6 +684,45 @@ class CafeStore extends ChangeNotifier {
     change(printer);
     _sendSettings();
     notifyListeners();
+  }
+
+  // Printing. The MC405 drawer opens through the printer's cable, so it needs
+  // the printer too.
+
+  /// Null where the app cannot print, such as the web preview.
+  final PrinterLink? link;
+
+  /// The printer chosen on this tablet. It can still be off or out of reach.
+  PrinterDevice? device;
+
+  Future<void> _loadDevice() async {
+    try {
+      device = await link?.chosen() ?? device;
+    } on PrinterException {
+      return; // Stays unchosen; Settings says so.
+    }
+    _changed();
+  }
+
+  Future<void> chooseDevice(PrinterDevice d) async {
+    await link!.choose(d);
+    device = d;
+    _changed();
+  }
+
+  /// These throw [PrinterException] with the reason when it did not work.
+  Future<void> printReceipt(Order o) => _print(receiptBytes(o, printer));
+  Future<void> printTest() => _print(testBytes(printer));
+  Future<void> openDrawer() => _print(Uint8List.fromList(drawerKick));
+
+  /// After a payment: the drawer first, since the change is waiting on it.
+  Future<void> openDrawerAndPrint(Order o) =>
+      _print(Uint8List.fromList([...drawerKick, ...receiptBytes(o, printer)]));
+
+  Future<void> _print(Uint8List bytes) async {
+    final d = device;
+    if (link == null || d == null) throw const PrinterException('No printer is set up on this device.');
+    await link!.send(d, bytes);
   }
 
   // Staff
