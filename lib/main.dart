@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'api/backup_folder.dart';
 import 'api/cafe_api.dart';
 import 'api/local_db.dart';
 import 'models.dart';
@@ -26,12 +29,12 @@ const _apiUrl = String.fromEnvironment('API_URL');
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   _fullScreen();
+  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final ShopApi? api = _apiUrl.isNotEmpty
       ? CafeApi(_apiUrl)
       : kIsWeb
       ? null
-      : LocalDb(starter: () => (CafeStore()..clearSamples()).data);
-  final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      : LocalDb(starter: () => (CafeStore()..clearSamples()).data, folder: android ? TabletFolder() : null);
   final store = CafeStore(api: api, link: android ? BluetoothPrinter() : null);
   // `?fresh` in the preview's address shows what a new install starts with.
   if (api == null && Uri.base.queryParameters.containsKey('fresh')) store.clearSamples();
@@ -66,24 +69,37 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  late final Timer _clock;
+
+  /// Also runs every minute, for a tablet left on past midnight. Waits while a
+  /// dialog is open, since a new day replaces the order it is about.
+  void _checkDay() {
+    if (ModalRoute.of(context)?.isCurrent ?? true) Cafe.read(context).checkDay();
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _checkDay());
   }
 
   @override
   void dispose() {
+    _clock.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      if (Cafe.read(context).api case final LocalDb db) unawaited(db.copyIfChanged());
+    }
     if (state != AppLifecycleState.resumed) return;
     // Android can bring the bars back while another app was in front.
     _fullScreen();
-    context.getInheritedWidgetOfExactType<Cafe>()!.notifier!.checkDay();
+    _checkDay();
   }
 
   /// Menus, Analytics and Settings.
@@ -102,6 +118,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// `?tab=2` in the web address opens that screen directly.
   int _tab = (int.tryParse(Uri.base.queryParameters['tab'] ?? '') ?? 0).clamp(0, _tabs.length - 1);
 
+  /// Tabs are built the first time they are opened.
+  final _opened = <int>{};
+
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
@@ -112,6 +131,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         if (store.isOwner || !_ownerTabs.contains(i)) i,
     ];
     if (!tabs.contains(_tab)) _tab = 0;
+    _opened
+      ..add(_tab)
+      ..retainAll(tabs);
     final wide = MediaQuery.sizeOf(context).width >= 700;
     final toMake = store.orders.where((o) => o.status == OrderStatus.preparing).length;
     final low = store.ingredients.where((i) => i.isLow).length;
@@ -171,7 +193,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
     final stack = IndexedStack(
       index: _tab,
-      children: [for (final (i, (_, _, screen)) in _tabs.indexed) tabs.contains(i) ? screen : const SizedBox()],
+      children: [
+        for (final (i, (_, _, screen)) in _tabs.indexed)
+          _opened.contains(i) ? Cafe(store: store, active: i == _tab, child: screen) : const SizedBox(),
+      ],
     );
 
     final body = OpenTab(open: (tab) => setState(() => _tab = tab), child: stack);

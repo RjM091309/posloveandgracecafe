@@ -5,6 +5,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/receipt.dart';
+import '../widgets/vault_cash.dart';
 import 'checkout_dialog.dart';
 
 /// Barista tickets: what to make and which ingredients each item takes.
@@ -20,6 +21,10 @@ enum _View { toMake, unpaid, served }
 class _QueueScreenState extends State<QueueScreen> {
   _View _view = _View.toMake;
 
+  /// Served orders pile up through the day, so only the newest show at first.
+  static const _shortList = 24;
+  bool _allServed = false;
+
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
@@ -29,7 +34,7 @@ class _QueueScreenState extends State<QueueScreen> {
     final (shown, empty) = switch (_view) {
       _View.toMake => (open, 'All caught up. New orders appear here.'),
       _View.unpaid => (unpaid, 'No unpaid orders.'),
-      _View.served => (served, 'No served orders yet.'),
+      _View.served => (_allServed ? served : served.take(_shortList).toList(), 'No served orders yet.'),
     };
 
     return ScreenFrame(
@@ -57,20 +62,30 @@ class _QueueScreenState extends State<QueueScreen> {
                 final columns = fits.clamp(1, shown.length < 2 ? 2 : shown.length);
                 return SingleChildScrollView(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: Row(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (var c = 0; c < columns; c++) ...[
-                        if (c > 0) const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              for (var i = c; i < shown.length; i += columns)
-                                Padding(padding: const EdgeInsets.only(bottom: 12), child: _Ticket(shown[i])),
-                            ],
-                          ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var c = 0; c < columns; c++) ...[
+                            if (c > 0) const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  for (var i = c; i < shown.length; i += columns)
+                                    Padding(padding: const EdgeInsets.only(bottom: 12), child: _Ticket(shown[i])),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (_view == _View.served && served.length > _shortList)
+                        TextButton(
+                          onPressed: () => setState(() => _allServed = !_allServed),
+                          child: Text(_allServed ? 'Show fewer' : 'Show all ${served.length}'),
                         ),
-                      ],
                     ],
                   ),
                 );
@@ -83,6 +98,35 @@ class _QueueScreenState extends State<QueueScreen> {
 class _Ticket extends StatelessWidget {
   const _Ticket(this.order);
   final Order order;
+
+  Future<void> _takePayment(BuildContext context) async {
+    if (!await ensureDayStarted(context) || !context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => CheckoutDialog(order: order),
+    );
+  }
+
+  /// Asks first, since an order cannot go back a step.
+  Future<void> _advance(BuildContext context, CafeStore store) async {
+    final number = '#${order.number}';
+    final from = order.status;
+    final ready = from == OrderStatus.preparing;
+    final sure = await confirm(
+      context,
+      title: ready ? 'Is order $number ready?' : 'Was order $number served?',
+      text: ready
+          ? [for (final l in order.lines) '${l.quantity} x ${l.item.name}'].join('\n')
+          : order.isPaid
+          ? 'It moves to Served.'
+          : 'It moves to Served, but ${peso(order.total)} is still unpaid. You can find it under Unpaid.',
+      action: ready ? 'Mark ready' : 'Mark served',
+    );
+    if (!sure || order.status != from) return;
+    store.advance(order);
+    if (context.mounted) toast(context, 'Order $number ${ready ? 'is ready' : 'served'}');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -141,7 +185,7 @@ class _Ticket extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: FilledButton(
-                    onPressed: () => store.advance(order),
+                    onPressed: () => _advance(context, store),
                     child: Text(order.status == OrderStatus.preparing ? 'Mark ready' : 'Mark served'),
                   ),
                 ),
@@ -152,11 +196,7 @@ class _Ticket extends StatelessWidget {
             const SizedBox(height: 8),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: C.mango, foregroundColor: C.ink),
-              onPressed: () => showDialog<void>(
-                context: context,
-                barrierDismissible: false,
-                builder: (_) => CheckoutDialog(order: order),
-              ),
+              onPressed: () => _takePayment(context),
               child: Text('Take payment ${peso(order.total)}'),
             ),
           ],

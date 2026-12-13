@@ -5,6 +5,7 @@ import '../models.dart';
 import '../screens/login_screen.dart' show pinLength;
 import '../store.dart';
 import '../theme.dart';
+import 'common.dart';
 
 /// Adds someone who can log in, or edits [staff].
 class StaffDialog extends StatefulWidget {
@@ -86,6 +87,14 @@ class _StaffDialogState extends State<StaffDialog> {
               ? null
               : () {
                   store.saveStaff(old, name: name, role: _role, pin: pin.isEmpty ? null : pin);
+                  toast(
+                    context,
+                    old == null
+                        ? '$name can now log in'
+                        : pin.isEmpty
+                        ? '$name updated'
+                        : '$name updated, with a new PIN',
+                  );
                   Navigator.pop(context);
                 },
           child: Text(old == null ? 'Add staff' : 'Save'),

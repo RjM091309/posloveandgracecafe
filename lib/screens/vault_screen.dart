@@ -5,7 +5,9 @@ import '../models.dart';
 import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
+import '../widgets/cash_history.dart';
 import '../widgets/common.dart';
+import '../widgets/vault_cash.dart';
 
 class VaultScreen extends StatefulWidget {
   const VaultScreen({super.key});
@@ -15,14 +17,8 @@ class VaultScreen extends StatefulWidget {
 }
 
 class _VaultScreenState extends State<VaultScreen> {
-  // Matches the MC405 tray: five bill slots and five coin slots, in centavos.
-  static const _bills = [100000, 50000, 20000, 10000, 5000];
-  static const _coins = [2000, 1000, 500, 100, 25];
-  final _count = {
-    for (final v in [..._bills, ..._coins]) v: 0,
-  };
-
-  static String _name(int v) => v < 100 ? '$v¢' : '₱${v ~/ 100}';
+  static const _shortList = 20;
+  bool _allMoves = false;
 
   Future<void> _move({required bool cashIn}) async {
     final store = Cafe.of(context);
@@ -37,17 +33,23 @@ class _VaultScreenState extends State<VaultScreen> {
     } else {
       store.moveCash(reason, cashIn ? amount : -amount);
     }
+    if (!mounted) return;
+    final done = '${cashIn ? 'Cash in' : 'Cash out'} recorded: ${peso(amount)}';
+    toast(context, done);
+    await openVaultFor(context, done);
   }
 
   Future<void> _open() async {
     final store = Cafe.of(context);
     var text = 'Open signal sent to the cash vault';
+    var bad = false;
     try {
       await store.openDrawer();
     } on PrinterException catch (e) {
       text = '${e.message} Open the vault with its key.';
+      bad = true;
     }
-    if (mounted) toast(context, text);
+    if (mounted) toast(context, text, bad: bad);
   }
 
   @override
@@ -83,18 +85,13 @@ class _VaultScreenState extends State<VaultScreen> {
         children: [
           const Text('Today\'s cash movements', style: T.heading),
           const SizedBox(height: 8),
-          for (final m in store.cashMoves)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 76,
-                    child: Text(clock(m.time), style: T.small.copyWith(fontFeatures: tabular)),
-                  ),
-                  Expanded(child: Text(m.label, style: T.body)),
-                  Text(peso(m.amount, sign: true), style: T.money.copyWith(color: m.amount < 0 ? C.red : C.pine)),
-                ],
+          for (final m in _allMoves ? store.cashMoves : store.cashMoves.take(_shortList)) CashMoveLine(m),
+          if (store.cashMoves.length > _shortList)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _allMoves = !_allMoves),
+                child: Text(_allMoves ? 'Show fewer' : 'Show all ${store.cashMoves.length}'),
               ),
             ),
         ],
@@ -104,6 +101,13 @@ class _VaultScreenState extends State<VaultScreen> {
     return ScreenFrame(
       title: 'Cash vault',
       actions: [
+        if (!store.dayStarted)
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.mango, foregroundColor: C.ink),
+            onPressed: () => startDay(context),
+            child: const Text('Start day'),
+          ),
+        if (store.isOwner) OutlinedButton(onPressed: () => showCashHistory(context), child: const Text('History')),
         OutlinedButton(onPressed: () => _move(cashIn: true), child: const Text('Cash in')),
         OutlinedButton(onPressed: () => _move(cashIn: false), child: const Text('Cash out')),
         FilledButton(
@@ -113,96 +117,27 @@ class _VaultScreenState extends State<VaultScreen> {
       ],
       child: LayoutBuilder(
         builder: (context, box) {
-          final left = Column(
+          final today = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [balance, const SizedBox(height: 12), moves],
           );
-          final count = _countPanel(expected);
           return SingleChildScrollView(
             padding: const EdgeInsets.only(bottom: 16),
             child: box.maxWidth >= 760
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 6, child: left),
+                      Expanded(flex: 6, child: today),
                       const SizedBox(width: 12),
-                      Expanded(flex: 5, child: count),
+                      const Expanded(flex: 5, child: CashCountPanel()),
                     ],
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [left, const SizedBox(height: 12), count],
+                    children: [today, const SizedBox(height: 12), const CashCountPanel()],
                   ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _countRow(int v) {
-    final n = _count[v]!;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          SizedBox(width: 62, child: Text(_name(v), style: T.money)),
-          AmountStepper(
-            label: '$n',
-            what: _name(v),
-            onMinus: n == 0 ? null : () => setState(() => _count[v] = n - 1),
-            onPlus: () => setState(() => _count[v] = n + 1),
-          ),
-          Expanded(
-            child: Text(
-              peso(v * n),
-              textAlign: TextAlign.right,
-              style: T.money.copyWith(color: n == 0 ? C.muted : C.ink),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _countPanel(int expected) {
-    final counted = _count.entries.fold(0, (s, e) => s + e.key * e.value);
-    final diff = counted - expected;
-    return Panel(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const Expanded(child: Text('Count the cash', style: T.heading)),
-              TextButton(
-                onPressed: counted == 0 ? null : () => setState(() => _count.updateAll((_, _) => 0)),
-                child: const Text('Reset'),
-              ),
-            ],
-          ),
-          for (final (title, values) in [('Bills', _bills), ('Coins', _coins)]) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 2),
-              child: Text(title, style: T.small),
-            ),
-            for (final v in values) _countRow(v),
-          ],
-          const Divider(height: 24),
-          MoneyRow('Counted', peso(counted), style: T.strong),
-          MoneyRow('Expected', peso(expected)),
-          const SizedBox(height: 10),
-          if (counted == 0)
-            const Text('Enter how many of each bill and coin you have.', style: T.small)
-          else
-            Align(
-              alignment: Alignment.centerLeft,
-              child: diff == 0
-                  ? const Tag('Balanced')
-                  : diff < 0
-                  ? Tag.bad('Short by ${peso(-diff)}')
-                  : Tag.warn('Over by ${peso(diff)}'),
-            ),
-        ],
       ),
     );
   }
@@ -221,8 +156,9 @@ class _CashDialogState extends State<_CashDialog> {
   final _amount = TextEditingController();
   final _reason = TextEditingController();
 
-  /// Null when the cash only moved, such as a bank deposit.
-  late ExpenseCategory? _category = widget.cashIn ? null : ExpenseCategory.ingredients;
+  /// What a cash out counts as. Null until chosen, so a deposit is not saved as
+  /// an expense by accident; holds null when the cash only moved.
+  (ExpenseCategory?,)? _countAs;
 
   @override
   void dispose() {
@@ -270,14 +206,15 @@ class _CashDialogState extends State<_CashDialog> {
               const SizedBox(height: 14),
               const Text('Count as', style: T.strong),
               const SizedBox(height: 8),
-              DropdownButtonFormField<ExpenseCategory?>(
-                initialValue: _category,
+              DropdownButtonFormField<(ExpenseCategory?,)>(
+                initialValue: _countAs,
                 isExpanded: true,
+                hint: const Text('Choose one'),
                 items: [
-                  for (final c in ExpenseCategory.values) DropdownMenuItem(value: c, child: Text(c.label)),
-                  const DropdownMenuItem(value: null, child: Text('Not an expense (bank deposit)')),
+                  for (final c in ExpenseCategory.values) DropdownMenuItem(value: (c,), child: Text(c.label)),
+                  const DropdownMenuItem(value: (null,), child: Text('Not an expense (bank deposit)')),
                 ],
-                onChanged: (v) => setState(() => _category = v),
+                onChanged: (v) => setState(() => _countAs = v),
               ),
             ],
           ],
@@ -286,8 +223,8 @@ class _CashDialogState extends State<_CashDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(
-          onPressed: amount > 0 && !tooMuch && reason.isNotEmpty
-              ? () => Navigator.pop(context, (reason, amount, _category))
+          onPressed: amount > 0 && !tooMuch && reason.isNotEmpty && (widget.cashIn || _countAs != null)
+              ? () => Navigator.pop(context, (reason, amount, _countAs?.$1))
               : null,
           child: Text('Record ${verb.toLowerCase()}'),
         ),

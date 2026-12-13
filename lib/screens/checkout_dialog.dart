@@ -34,7 +34,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
 
   Future<void> _print(Order order, {required bool receipt, required bool drawer}) async {
     final store = Cafe.of(context);
-    final messenger = ScaffoldMessenger.of(context);
+    final overlay = Overlay.of(context, rootOverlay: true);
     setState(() {
       _printing = true;
       _problem = null;
@@ -51,9 +51,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
     }
     if (!mounted) {
       // The cashier has moved on to the next order but still needs to know.
-      if (problem != null && messenger.mounted) {
-        messenger.showSnackBar(SnackBar(content: Text('Order #${order.number}: $problem')));
-      }
+      if (problem != null) toastOn(overlay, 'Order #${order.number}: $problem', bad: true);
       return;
     }
     setState(() {
@@ -217,6 +215,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                   final order = widget.order ?? store.placeOrder();
                   store.payOrder(order, method: _method, discount: discount, tendered: tendered);
                   setState(() => _paid = order);
+                  toast(context, 'Order #${order.number} paid: ${peso(order.total)}');
                   final p = store.printer;
                   final drawer = isCash && p.openDrawer;
                   if (store.device != null && (p.autoPrint || drawer)) {
@@ -252,7 +251,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
         const SizedBox(height: 16),
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(color: cash ? C.mangoSoft : C.pineSoft, borderRadius: BorderRadius.circular(4)),
+          decoration: BoxDecoration(color: C.pineSoft, borderRadius: BorderRadius.circular(4)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

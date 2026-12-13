@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../models.dart';
 import 'shop_data.dart';
 
 /// One write on its way to the server.
@@ -33,6 +34,10 @@ abstract interface class ShopApi {
   /// Everything the app needs to start, for the day that [now] falls on.
   Future<ShopData> load(DateTime now);
   Future<Json> send(Change c);
+
+  /// Cash moves from [from] up to, not including, [to], and the vault total
+  /// just before them.
+  Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to);
   void close();
 }
 
@@ -63,6 +68,20 @@ class CafeApi implements ShopApi {
 
   @override
   Future<Json> send(Change c) => _call(c.method, c.path, c.body);
+
+  @override
+  Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to) async {
+    String utc(DateTime t) => t.toUtc().toIso8601String();
+    final reply = await _call('GET', '/cash-moves?from=${utc(from)}&to=${utc(to)}', null);
+    try {
+      return (
+        (reply['before'] as num).toInt(),
+        [for (final m in reply['cashMoves'] as List) cashMoveFromJson(m as Json)],
+      );
+    } catch (e) {
+      throw ApiException('The server sent data the app cannot read. $e');
+    }
+  }
 
   Future<Json> _call(String method, String path, Json? body) async {
     final http.Response response;

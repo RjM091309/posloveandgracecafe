@@ -44,6 +44,7 @@ Future<CafeStore> sell(WidgetTester tester, FakePrinter printer, {String? method
   addTearDown(tester.view.reset);
   final store = CafeStore(link: printer);
   store.user = store.staff.first;
+  store.startDay(0);
   setUp?.call(store);
   await tester.pumpWidget(CafeApp(store: store));
   await tester.pumpAndSettle();
@@ -87,9 +88,10 @@ void main() {
         expect(l, matches(RegExp(r'^[ -~]*$')));
       }
       final total = lines.singleWhere((l) => l.startsWith('TOTAL'));
-      expect(total, endsWith(peso(order.total).replaceAll('₱', 'P')));
+      expect(total, endsWith(' ${plainPeso(order.total)}'));
       expect(total.length, width);
       expect(lines, contains('Pena'));
+      expect(lines.join(), isNot(contains('P${plainPeso(order.total)}')));
       expect(lines.join(' '), contains('Nino'));
     }
   });
@@ -170,6 +172,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(linesOf(printer.sent.single).map((l) => l.trim()), contains('The printer works.'));
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('cash in and cash out open the vault once saved', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final printer = FakePrinter(FakePrinter.jk);
+    final store = CafeStore(link: printer);
+    store.user = store.staff.first;
+    await tester.pumpWidget(CafeApp(store: store));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vault').last);
+    await tester.pumpAndSettle();
+    Future<void> move(String button) async {
+      await tester.tap(find.text(button));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).at(0), '200');
+      await tester.enterText(find.byType(TextField).at(1), 'Change');
+      await tester.pumpAndSettle();
+      if (button == 'Cash out') {
+        await tester.tap(find.text('Choose one'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(ExpenseCategory.ingredients.label).last);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Record ${button.toLowerCase()}'));
+      await tester.pumpAndSettle();
+    }
+
+    final before = store.cashExpected;
+    await tester.tap(find.text('Cash in'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(printer.sent, isEmpty);
+
+    await move('Cash in');
+    expect(printer.sent.single, drawerKick);
+    expect(store.cashExpected, before + 20000);
+    await move('Cash out');
+    expect(printer.sent, hasLength(2));
+
+    printer.broken = 'Cannot reach the printer.';
+    await move('Cash in');
+    expect(store.cashExpected, before + 20000, reason: 'recorded even when the vault stays shut');
+    expect(find.textContaining('Open the vault with its key.'), findsOneWidget);
+  });
+
+  for (final (typed, opens) in const [('1500', 1), ('', 0)]) {
+    testWidgets('starting the day with "$typed" opens the vault $opens times', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final printer = FakePrinter(FakePrinter.jk);
+      final store = CafeStore(link: printer);
+      store.user = store.staff.first;
+      await tester.pumpWidget(CafeApp(store: store));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start day'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, typed);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Start day'));
+      await tester.pumpAndSettle();
+      expect(store.dayStarted, isTrue);
+      expect(printer.sent, hasLength(opens));
     });
   }
 }

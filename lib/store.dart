@@ -15,7 +15,7 @@ import 'printing/printer_link.dart';
 /// a server, it starts from what is saved there, applies every change at once,
 /// and saves it in the background.
 class CafeStore extends ChangeNotifier {
-  CafeStore({this.api, this.link}) {
+  CafeStore({this.api, this.link, this.clock = DateTime.now}) {
     _loadDevice();
     if (api == null) {
       _seed();
@@ -27,6 +27,9 @@ class CafeStore extends ChangeNotifier {
   // Saving
 
   final ShopApi? api;
+
+  /// Tells which day it is. Tests move it past midnight.
+  final DateTime Function() clock;
 
   /// Null on sample data.
   late final Outbox? outbox = api == null ? null : Outbox(api!.send, _changed);
@@ -49,7 +52,7 @@ class CafeStore extends ChangeNotifier {
     loadError = null;
     _changed();
     try {
-      final now = DateTime.now();
+      final now = clock();
       _use(await api!.load(now));
       _day = DateTime(now.year, now.month, now.day);
       outbox!.refused.clear();
@@ -66,7 +69,7 @@ class CafeStore extends ChangeNotifier {
   /// Starts the new day when the app was left open overnight: yesterday's
   /// closing cash becomes today's opening cash.
   void checkDay() {
-    final now = DateTime.now();
+    final now = clock();
     final idle = outbox != null && outbox!.waiting.isEmpty && outbox!.refused.isEmpty && cart.isEmpty;
     if (ready && idle && _day != DateTime(now.year, now.month, now.day)) reload();
   }
@@ -531,11 +534,68 @@ class CafeStore extends ChangeNotifier {
   int get openingCash =>
       cashMoves.where((m) => m.kind == CashKind.opening).fold(0, (s, m) => s + m.amount);
 
-  void moveCash(String label, int amount) {
-    final move = CashMove(label, amount, DateTime.now());
+  /// True once someone has started the day. Every day has one opening move, the
+  /// cash left from the day before; starting the day adds a second.
+  bool get dayStarted => cashMoves.where((m) => m.kind == CashKind.opening).length > 1;
+
+  /// Puts [added] in the vault, on top of what was left from the day before.
+  void startDay(int added) {
+    if (dayStarted) return;
+    moveCash('Start day${_by()}', added, kind: CashKind.opening);
+  }
+
+  String _by() => user == null ? '' : ' by ${user!.name}';
+
+  void moveCash(String label, int amount, {CashKind kind = CashKind.other}) {
+    final move = CashMove(label, amount, DateTime.now(), kind: kind);
     cashMoves.insert(0, move);
     _send('POST', '/cash-moves', cashMoveToJson(move), label);
     notifyListeners();
+  }
+
+  /// Records that [counted] is really in the vault. Any difference becomes a
+  /// cash move, so the total, and tomorrow's opening cash, match the real cash.
+  void saveCount(int counted) {
+    moveCash('Cash count${_by()}: ${peso(counted)}', counted - cashExpected, kind: CashKind.count);
+  }
+
+  /// The vault on each of the last [days] days and today, newest first. Days
+  /// without any cash moves, such as when closed, are left out.
+  Future<List<CashDay>> cashHistory(int days) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final from = DateTime(now.year, now.month, now.day - days);
+    final (before, past) = api == null ? _sampleCash(today) : await api!.cashHistory(from, today);
+    final byDay = <DateTime, List<CashMove>>{};
+    for (final m in past.toList()..sort((a, b) => a.time.compareTo(b.time))) {
+      byDay.putIfAbsent(DateTime(m.time.year, m.time.month, m.time.day), () => []).add(m);
+    }
+    var left = before;
+    final out = <CashDay>[];
+    byDay.forEach((day, moves) {
+      out.add(CashDay(day, [CashMove('Left from the last day', left, day, kind: CashKind.opening), ...moves]));
+      left = out.last.closing;
+    });
+    // Today already starts with what was left.
+    out.add(CashDay(today, cashMoves.reversed.toList()));
+    return out.reversed.toList();
+  }
+
+  (int, List<CashMove>) _sampleCash(DateTime today) {
+    if (pastSales.isEmpty) return (0, const []);
+    CashMove at(int day, int hour, String label, int amount, CashKind kind) =>
+        CashMove(label, amount, DateTime(today.year, today.month, today.day - day, hour), kind: kind);
+    return (200000, [
+      at(3, 12, 'Order #1012', 310000, CashKind.sale),
+      at(3, 20, 'Bank deposit', -310000, CashKind.other),
+      at(2, 8, 'Start day by Marvin', 50000, CashKind.opening),
+      at(2, 12, 'Order #1024', 390000, CashKind.sale),
+      at(2, 20, 'Cash count by Marvin: ₱6,300.00', -10000, CashKind.count),
+      at(2, 21, 'Bank deposit', -430000, CashKind.other),
+      at(1, 12, 'Order #1033', 420000, CashKind.sale),
+      at(1, 20, 'Cash count by Mabot: ₱6,200.00', 0, CashKind.count),
+      at(1, 21, 'Bank deposit', -420000, CashKind.other),
+    ]);
   }
 
   void addExpense(ExpenseCategory category, String label, int amount, {bool fromVault = false}) {
@@ -827,7 +887,7 @@ class CafeStore extends ChangeNotifier {
     DateTime ago(int m) => now.subtract(Duration(minutes: m));
     MenuItem m(String id) => menu.firstWhere((i) => i.id == id);
     _seedHistory(now);
-    cashMoves.add(CashMove('Opening cash', 200000, ago(190), kind: CashKind.opening));
+    cashMoves.add(CashMove('Left from the last day', 200000, ago(190), kind: CashKind.opening));
     void seed(int number, int minutes, List<OrderLine> lines, OrderStatus status, {String customer = '', PayMethod? method, int tendered = 0}) {
       final order = Order(number: number, lines: lines, time: ago(minutes), customer: customer, status: status);
       orders.insert(0, order);
@@ -870,10 +930,74 @@ class CafeStore extends ChangeNotifier {
   }
 }
 
-class Cafe extends InheritedNotifier<CafeStore> {
-  const Cafe({super.key, required CafeStore store, required super.child})
-    : super(notifier: store);
+/// Gives the widgets below it the store, and rebuilds the ones that use it
+/// when something changes.
+class Cafe extends StatefulWidget {
+  const Cafe({super.key, required this.store, this.active = true, required this.child});
+  final CafeStore store;
+
+  /// False for a tab that is not on screen. It catches up when it is shown
+  /// again, so a sale does not rebuild every tab.
+  final bool active;
+  final Widget child;
 
   static CafeStore of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<Cafe>()!.notifier!;
+      context.dependOnInheritedWidgetOfExactType<_CafeScope>()!.store;
+
+  /// The store without rebuilding on its changes.
+  static CafeStore read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_CafeScope>()!.store;
+
+  @override
+  State<Cafe> createState() => _CafeState();
+}
+
+class _CafeState extends State<Cafe> {
+  int _version = 0;
+  bool _behind = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_changed);
+  }
+
+  @override
+  void didUpdateWidget(Cafe old) {
+    super.didUpdateWidget(old);
+    if (old.store != widget.store) {
+      old.store.removeListener(_changed);
+      widget.store.addListener(_changed);
+    }
+    if (widget.active && _behind) {
+      _behind = false;
+      _version++;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (widget.active) {
+      setState(() => _version++);
+    } else {
+      _behind = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _CafeScope(store: widget.store, version: _version, child: widget.child);
+}
+
+class _CafeScope extends InheritedWidget {
+  const _CafeScope({required this.store, required this.version, required super.child});
+  final CafeStore store;
+  final int version;
+
+  @override
+  bool updateShouldNotify(_CafeScope old) => version != old.version || store != old.store;
 }

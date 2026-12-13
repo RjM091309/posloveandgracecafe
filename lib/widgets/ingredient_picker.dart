@@ -84,6 +84,7 @@ class _IngredientPickerState extends State<IngredientPicker> {
                         for (final i in shown)
                           if (_chosen.contains(i.id)) i.id,
                       ]);
+                      toast(context, 'Ingredients of ${widget.item.name} saved');
                       Navigator.pop(context);
                     },
                     child: Text('Save (${_chosen.length})'),

@@ -3,6 +3,8 @@
     <!-- The receipt printer. Android 12 and later ask the user for the second one. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Daily copies of the records in Documents. Newer versions need no permission. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
     <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <application
         android:label="Love &amp; Grace Cafe"

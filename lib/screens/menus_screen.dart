@@ -22,6 +22,7 @@ class _MenusScreenState extends State<MenusScreen> {
     final added = await showDialog<MenuItem>(context: context, builder: (_) => const MenuItemDialog());
     if (added == null || !mounted) return;
     setState(() => _id = added.id);
+    toast(context, '${added.name} added to the menu. Now choose its ingredients.');
     await IngredientPicker.show(context, added);
   }
 
@@ -144,10 +145,13 @@ class _MenuDetail extends StatelessWidget {
             Expanded(child: Text(item.name, style: T.title)),
             IconButton(
               tooltip: 'Edit name, price and category',
-              onPressed: () => showDialog<MenuItem>(
-                context: context,
-                builder: (_) => MenuItemDialog(item: item),
-              ),
+              onPressed: () async {
+                final saved = await showDialog<MenuItem>(
+                  context: context,
+                  builder: (_) => MenuItemDialog(item: item),
+                );
+                if (saved != null && context.mounted) toast(context, '${saved.name} updated');
+              },
               icon: const Icon(Icons.edit_outlined),
             ),
             IconButton(
@@ -223,12 +227,24 @@ class _MenuDetail extends StatelessWidget {
       item.name,
       'It will no longer be sold. Past orders and analytics stay the same.',
     );
-    if (sure) store.removeItem(item);
+    if (!sure) return;
+    store.removeItem(item);
+    if (context.mounted) toast(context, '${item.name} removed from the menu');
   }
 
   Widget _line(BuildContext context, CafeStore store, RecipeLine r, bool wide) {
     final i = store.ingredient(r.ingredientId);
     final step = i.unit == 'pcs' || r.amount <= 20 ? 1.0 : (r.amount <= 60 ? 5.0 : 10.0);
+    void set(double amount) {
+      store.setRecipeAmount(item, r, amount);
+      toast(
+        context,
+        amount > 0
+            ? '${i.name} in ${item.name}: ${qty(amount)} ${i.unit}'
+            : '${i.name} taken out of ${item.name}',
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
       decoration: const BoxDecoration(
@@ -258,10 +274,10 @@ class _MenuDetail extends StatelessWidget {
                 context: context,
                 builder: (_) => AmountDialog(ingredient: i, amount: r.amount),
               );
-              if (typed != null) store.setRecipeAmount(item, r, typed);
+              if (typed != null && context.mounted) set(typed);
             },
-            onMinus: () => store.setRecipeAmount(item, r, r.amount - step),
-            onPlus: () => store.setRecipeAmount(item, r, r.amount + step),
+            onMinus: () => set(r.amount - step),
+            onPlus: () => set(r.amount + step),
           ),
         ],
       ),

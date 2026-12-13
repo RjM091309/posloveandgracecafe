@@ -18,12 +18,17 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
 
-/** Sends receipts to a paired Bluetooth printer. See lib/printing/printer_link.dart. */
+/**
+ * Sends receipts to a paired Bluetooth printer, see lib/printing/printer_link.dart, and
+ * keeps copies of the records in Documents, see lib/api/backup_folder.dart.
+ */
 class MainActivity : FlutterActivity() {
     private class Problem(message: String) : Exception(message)
 
     /** One at a time, so two receipts never mix. */
     private val worker = Executors.newSingleThreadExecutor()
+
+    private val files = Executors.newSingleThreadExecutor()
 
     /** Waiting for the cashier to answer the Bluetooth permission question. */
     private val waiting = mutableListOf<Pair<MethodCall, MethodChannel.Result>>()
@@ -53,11 +58,39 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cafe_pos/backup").setMethodCallHandler { call, result ->
+            files.execute {
+                try {
+                    val copies = Copies(this)
+                    val answer: Any? = when (call.method) {
+                        "save" -> copies.save(call.argument("name")!!, call.argument("bytes")!!)
+                        "names" -> copies.names()
+                        else -> { copies.delete(call.arguments()!!); null }
+                    }
+                    runOnUiThread { result.success(answer) }
+                } catch (e: SecurityException) {
+                    runOnUiThread {
+                        askStorage()
+                        result.error("backup", "Allow \"Storage\" for this app, then make a copy again.", null)
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread { result.error("backup", "The copy could not be saved. Check the free space. $e", null) }
+                }
+            }
+        }
+    }
+
+    /** Only Android 9 and older need this. */
+    private fun askStorage() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), STORAGE)
+        }
     }
 
     override fun onDestroy() {
         // Receipts already handed over still finish.
         worker.shutdown()
+        files.shutdown()
         super.onDestroy()
     }
 
@@ -151,6 +184,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PERMISSION = 5802
+        const val STORAGE = 5803
 
         /** The standard Bluetooth serial port, which receipt printers use. */
         val SERIAL: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")

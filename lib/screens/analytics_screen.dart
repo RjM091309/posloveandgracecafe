@@ -80,6 +80,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         ],
       ),
     );
+    final top = [
+      for (final (m, v) in store.topSellers(start, end).take(5))
+        if (v > 0) (m.name, v),
+    ];
     final sellers = Panel(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -87,9 +91,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         children: [
           const Text('Top sellers', style: T.heading),
           const SizedBox(height: 8),
-          RankedBars([
-            for (final (m, v) in store.topSellers(start, end).take(5)) (m.name, v),
-          ], color: ChartColors.sales),
+          if (top.isEmpty)
+            const Text('No sales in this period.', style: T.small)
+          else
+            RankedBars(top, color: ChartColors.sales),
         ],
       ),
     );
@@ -213,8 +218,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 gap,
                 log,
                 const SizedBox(height: 12),
-                const Text(
-                  'Days before today are sample data. Expenses count on the day they are paid.',
+                Text(
+                  '${store.api == null ? 'Days before today are sample data. ' : ''}Expenses count on the day they are paid.',
                   style: T.small,
                 ),
               ],

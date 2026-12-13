@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
@@ -240,22 +242,128 @@ class MoneyRow extends StatelessWidget {
   );
 }
 
-void toast(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        padding: EdgeInsets.zero,
-        duration: const Duration(seconds: 2),
-        content: Builder(
-          builder: (context) => InkWell(
-            onTap: () => ScaffoldMessenger.of(context).hideCurrentSnackBar(),
-            child: Padding(padding: const EdgeInsets.all(16), child: Text(text)),
+/// Says briefly what just happened. [bad] when it did not work.
+void toast(BuildContext context, String text, {bool bad = false}) =>
+    toastOn(Overlay.of(context, rootOverlay: true), text, bad: bad);
+
+OverlayEntry? _shownToast;
+
+/// For when the screen that started the work may be gone by now.
+void toastOn(OverlayState overlay, String text, {bool bad = false}) {
+  if (!overlay.mounted) return;
+  _shownToast?.remove();
+  late final OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (_) => _Toast(
+      text,
+      bad: bad,
+      onDone: () {
+        entry.remove();
+        if (_shownToast == entry) _shownToast = null;
+      },
+    ),
+  );
+  _shownToast = entry;
+  overlay.insert(entry);
+}
+
+/// At the bottom, above the tabs of a narrow screen and the keyboard. Taps go
+/// through it to the buttons below, so it never holds up the next order.
+class _Toast extends StatefulWidget {
+  const _Toast(this.text, {required this.bad, required this.onDone});
+  final String text;
+  final bool bad;
+  final VoidCallback onDone;
+
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> {
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(Duration(seconds: widget.bad ? 5 : 3), widget.onDone);
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: SafeArea(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            12,
+            12,
+            12,
+            MediaQuery.viewInsetsOf(context).bottom + (MediaQuery.sizeOf(context).width >= 700 ? 16 : 76),
+          ),
+          child: TweenAnimationBuilder(
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 150),
+            builder: (_, v, child) => Opacity(
+              opacity: v,
+              child: Transform.translate(offset: Offset(0, 12 * (1 - v)), child: child),
+            ),
+            child: Semantics(
+              liveRegion: true,
+              child: Material(
+                color: C.ink,
+                elevation: 6,
+                borderRadius: BorderRadius.circular(4),
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        widget.bad ? Icons.error_outline : Icons.check_circle_outline,
+                        size: 20,
+                        color: widget.bad ? C.mango : const Color(0xFF8FD3B0),
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(widget.text, style: T.body.copyWith(color: Colors.white))),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
-    );
+    ),
+  );
 }
+
+/// Asks before something that cannot be undone. True only when [action] is tapped.
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String action,
+  String cancel = 'Cancel',
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(width: 340, child: Text(text, style: T.body)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+        ],
+      ),
+    ) ??
+    false;
 
 /// Lets a screen send the user to another tab.
 class OpenTab extends InheritedWidget {

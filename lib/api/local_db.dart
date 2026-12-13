@@ -1,15 +1,26 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../models.dart';
+import 'backup_folder.dart';
 import 'cafe_api.dart';
 import 'shop_data.dart';
+
+/// The newest automatic copy, and why a later one failed.
+typedef CopyStatus = ({DateTime? time, String? path, String? problem});
 
 /// Keeps the shop on the tablet itself. It answers the same requests as the
 /// server in docs/api.md, so the rest of the app does not know the difference.
 class LocalDb implements ShopApi {
-  LocalDb({required this.starter, DatabaseFactory? factory, this.path}) : _factory = factory ?? databaseFactory;
+  LocalDb({required this.starter, DatabaseFactory? factory, this.path, this.folder})
+    : _factory = factory ?? databaseFactory;
+
+  /// Gets a copy of everything each day. Null where that is not possible.
+  final BackupFolder? folder;
 
   /// Menu, stock and settings for the very first start.
   final ShopData Function() starter;
@@ -18,7 +29,13 @@ class LocalDb implements ShopApi {
   /// Null for the usual place.
   final String? path;
 
+  /// The last backup someone saved by hand, such as to Google Drive.
   DateTime? lastBackup;
+
+  final copy = ValueNotifier<CopyStatus>((time: null, path: null, problem: null));
+
+  /// Where the records themselves are. Android lets only this app open it.
+  String? file;
 
   static const _lists = {
     'ingredients': 'ingredients',
@@ -47,7 +64,7 @@ class LocalDb implements ShopApi {
   Future<Database>? _opening;
 
   Future<Database> _open() async => _factory.openDatabase(
-    path ?? p.join(await _factory.getDatabasesPath(), 'cafe.db'),
+    file = path ?? p.join(await _factory.getDatabasesPath(), 'cafe.db'),
     options: OpenDatabaseOptions(
       version: 1,
       onCreate: (db, _) async {
@@ -125,6 +142,16 @@ class LocalDb implements ShopApi {
     final from = DateTime(now.year, now.month - 5).millisecondsSinceEpoch;
     final backup = await _get(db, 'meta', 'backup');
     lastBackup = backup == null ? null : DateTime.parse(backup['time'] as String).toLocal();
+    final saved = await _get(db, 'meta', 'copy');
+    if (saved?['time'] case final String time) {
+      copy.value = (time: DateTime.parse(time).toLocal(), path: saved!['path'] as String?, problem: null);
+    }
+    final copied = copy.value.time;
+    if (folder != null && (copied == null || copied.isBefore(today))) {
+      // Not while the shop is still opening on screen.
+      _daily?.cancel();
+      _daily = Timer(const Duration(seconds: 20), saveCopy);
+    }
     return ShopData.fromJson({
       for (final kind in _lists.values) kind: await _find(db, kind),
       'orders': await _find(db, 'orders', 'at >= ? OR paid_at >= ? OR open = 1', [start, start]),
@@ -134,7 +161,7 @@ class LocalDb implements ShopApi {
         {
           'id': 'opening-${dayText(today)}',
           'kind': 'opening',
-          'label': 'Opening cash',
+          'label': 'Left from the last day',
           'amount': await _number(db, "SELECT SUM(amount) FROM records WHERE kind = 'cashMoves' AND at < ?", [start]),
           'time': today.toUtc().toIso8601String(),
         },
@@ -143,6 +170,15 @@ class LocalDb implements ShopApi {
       'dailySales': _dailySales(await _find(db, 'orders', 'paid_at >= ? AND paid_at < ?', [from, start])),
       'settings': await _get(db, 'settings', 'shop') ?? <String, dynamic>{},
     });
+  });
+
+  @override
+  Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to) => _guard((db) async {
+    final (start, end) = (from.millisecondsSinceEpoch, to.millisecondsSinceEpoch);
+    return (
+      await _number(db, "SELECT SUM(amount) FROM records WHERE kind = 'cashMoves' AND at < ?", [start]),
+      [for (final j in await _find(db, 'cashMoves', 'at >= ? AND at < ?', [start, end])) cashMoveFromJson(j)],
+    );
   });
 
   /// Money received per menu item per day. A discount is shared by the lines
@@ -169,7 +205,64 @@ class LocalDb implements ShopApi {
   }
 
   @override
-  Future<Json> send(Change c) => _guard((db) => db.transaction((t) => _apply(t, c)));
+  Future<Json> send(Change c) async {
+    final reply = await _guard((db) => db.transaction((t) => _apply(t, c)));
+    _changed = true;
+    // The day was just closed.
+    if (c.path == '/cash-moves' && c.body?['kind'] == 'count') unawaited(saveCopy());
+    return reply;
+  }
+
+  /// True when something was recorded after the newest copy.
+  bool _changed = false;
+  bool _copying = false;
+  Timer? _daily;
+
+  static const _keptCopies = 14;
+
+  /// For when the app goes to the background.
+  Future<void> copyIfChanged() async {
+    if (_changed) await saveCopy();
+  }
+
+  /// Puts a copy of everything in [folder]: one file a day, for two weeks of
+  /// use. Never throws; a problem is shown in Settings.
+  Future<void> saveCopy() async {
+    final folder = this.folder;
+    if (folder == null || _copying) return;
+    _copying = true;
+    _daily?.cancel();
+    _changed = false;
+    try {
+      // Nobody has set up the shop yet.
+      if ((await _guard((db) => _find(db, 'staff'))).isEmpty) return;
+      final now = DateTime.now();
+      final saved = await _guard((db) => _get(db, 'meta', 'copy'));
+      // Part of the name, so a reset or restored app never replaces the copies
+      // made before that.
+      final mark = saved?['mark'] as String? ?? newId().substring(0, 4);
+      final day = 'cafe-backup-${dayText(now)}';
+      final time = [now.hour, now.minute, now.second].map((n) => '$n'.padLeft(2, '0')).join();
+      final name = '$day-$time-$mark.json';
+      final path = await folder.save(name, utf8.encode(await backup()));
+      await _guard(
+        (db) => _put(db, 'meta', {'id': 'copy', 'time': now.toUtc().toIso8601String(), 'path': path, 'mark': mark}),
+      );
+      copy.value = (time: now, path: path, problem: null);
+
+      // Only once the new one is safe.
+      final older = (await folder.names()).where((n) => n.startsWith('cafe-backup-') && n != p.basename(path)).toList()
+        ..sort((a, b) => b.compareTo(a));
+      final sameDay = older.where((n) => n.startsWith(day) && n.contains('-$mark.')).toSet();
+      final rest = older.where((n) => !sameDay.contains(n)).skip(_keptCopies - 1);
+      if (sameDay.isNotEmpty || rest.isNotEmpty) await folder.delete([...sameDay, ...rest]);
+    } on ApiException catch (e) {
+      _changed = true;
+      copy.value = (time: copy.value.time, path: copy.value.path, problem: e.message);
+    } finally {
+      _copying = false;
+    }
+  }
 
   static Future<Json> _apply(Transaction t, Change c) async {
     final body = c.body ?? {};
@@ -254,13 +347,9 @@ class LocalDb implements ShopApi {
   /// Everything ever recorded, as the text of a backup file.
   Future<String> backup() => _guard((db) async {
     final rows = await db.query('records', columns: ['kind', 'json'], where: "kind != 'meta'", orderBy: 'seq');
-    return jsonEncode({
-      'app': 'cafe_pos',
-      'version': 1,
-      'records': [
-        for (final r in rows) [r['kind'], jsonDecode(r['json'] as String)],
-      ],
-    });
+    // Each record is JSON already. Joining them keeps months of orders quick.
+    final records = rows.map((r) => '["${r['kind']}",${r['json']}]').join(',');
+    return '{"app":"cafe_pos","version":1,"records":[$records]}';
   });
 
   Future<void> markBackup(DateTime now) => _guard((db) async {
@@ -287,6 +376,8 @@ class LocalDb implements ShopApi {
     } catch (_) {
       throw const ApiException('This file is not a cafe backup, or it is damaged. Nothing was changed.');
     }
+    // In case this was the wrong file.
+    await saveCopy();
     await _guard(
       (db) => db.transaction((t) async {
         await t.delete('records');
@@ -300,5 +391,8 @@ class LocalDb implements ShopApi {
   }
 
   @override
-  void close() => _opening?.then((db) => db.close()).ignore();
+  void close() {
+    _daily?.cancel();
+    _opening?.then((db) => db.close()).ignore();
+  }
 }

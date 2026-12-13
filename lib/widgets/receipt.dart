@@ -49,7 +49,7 @@ class ReceiptView extends StatelessWidget {
               if (order.cashier.isNotEmpty) Text('Cashier: ${order.cashier}', style: style),
               rule,
               for (final l in order.lines) ...[
-                row('${l.quantity} x ${l.item.name}', peso(l.total)),
+                row('${l.quantity} x ${l.item.name}', plainPeso(l.total)),
                 if (l.details.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(left: 14),
@@ -58,15 +58,15 @@ class ReceiptView extends StatelessWidget {
               ],
               rule,
               if (order.discount > 0) ...[
-                row('Subtotal', peso(order.subtotal)),
-                row('Senior/PWD discount', peso(-order.discount)),
+                row('Subtotal', plainPeso(order.subtotal)),
+                row('Senior/PWD discount', plainPeso(-order.discount)),
               ],
-              row('TOTAL', peso(order.total), bold.copyWith(fontSize: 15)),
+              row('TOTAL', plainPeso(order.total), bold.copyWith(fontSize: 15)),
               if (order.isPaid)
-                row(order.method!.label, peso(order.tendered))
+                row(order.method!.label, plainPeso(order.tendered))
               else
                 Text('NOT YET PAID', textAlign: TextAlign.center, style: bold),
-              if (order.method == PayMethod.cash) row('Change', peso(order.change)),
+              if (order.method == PayMethod.cash) row('Change', plainPeso(order.change)),
               rule,
               if (p.footer.isNotEmpty) Text(p.footer, textAlign: TextAlign.center, style: style),
               Text('Not an official receipt', textAlign: TextAlign.center, style: style),

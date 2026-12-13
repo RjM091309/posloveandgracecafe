@@ -57,6 +57,13 @@ where a day starts and ends.
 Order of the lists does not matter, except that ingredients, menu items and
 add-ons show in the order sent. Keep the order they were created in.
 
+## GET /cash-moves?from=2026-11-12T16:00:00.000Z&to=2026-12-12T16:00:00.000Z
+
+For the cash history. `from` is included and `to` is not. Send only saved moves,
+without the computed opening one. `before` is the sum of every move before `from`.
+
+`{"before": 200000, "cashMoves": [...]}`
+
 ## Writes
 
 | Request | Body | What the server does |
@@ -75,7 +82,7 @@ add-ons show in the order sent. Keep the order they were created in.
 | `PUT /orders/{id}/status` | `{"status": "ready"}` | Save |
 | `POST /restocks` | See below | Add `amount` to stock, raise `full` to the new stock if that is higher, set `unitCost`, and save `expense` as in the next row |
 | `POST /expenses` | Expense | Save. When `fromVault` is true, also add a cash move: kind `expense`, the expense's id and label, amount negative |
-| `POST /cash-moves` | Cash move | Save |
+| `POST /cash-moves` | Cash move | Save. One of kind `opening` is cash added when the day is started; send it back in `cashMoves` beside the computed one |
 | `PUT /settings` | Settings | Save |
 
 `stockUsed` is `{"beans": 18, "milk": 210, "cup12": 1}`. The coffee is already
@@ -124,7 +131,7 @@ Keep the copies as sent; later price changes must not change old orders.
 
 **Payment**: `paidAt`, `method` (`cash`, `gcash`, `card`), `discount`, `tendered`, `total`.
 
-**Cash move**: `id`, `kind` (`opening`, `sale`, `expense`, `other`), `label`,
+**Cash move**: `id`, `kind` (`opening`, `sale`, `expense`, `count`, `other`), `label`,
 `amount` (negative when money leaves), `time`.
 
 **Expense**: `id`, `category` (`ingredients`, `salaries`, `rent`, `utilities`, `other`),

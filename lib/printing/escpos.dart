@@ -21,22 +21,22 @@ Uint8List receiptBytes(Order order, PrinterSettings p) {
     ..rule();
   for (final l in order.lines) {
     out
-      ..row('${l.quantity} x ${l.item.name}', peso(l.total))
+      ..row('${l.quantity} x ${l.item.name}', plainPeso(l.total))
       ..text(l.details, indent: 2);
   }
   out.rule();
   if (order.discount > 0) {
     out
-      ..row('Subtotal', peso(order.subtotal))
-      ..row('Senior/PWD discount', peso(-order.discount));
+      ..row('Subtotal', plainPeso(order.subtotal))
+      ..row('Senior/PWD discount', plainPeso(-order.discount));
   }
-  out.row('TOTAL', peso(order.total), big: true);
+  out.row('TOTAL', plainPeso(order.total), big: true);
   if (order.isPaid) {
-    out.row(order.method!.label, peso(order.tendered));
+    out.row(order.method!.label, plainPeso(order.tendered));
   } else {
     out.center('NOT YET PAID', big: true);
   }
-  if (order.method == PayMethod.cash) out.row('Change', peso(order.change));
+  if (order.method == PayMethod.cash) out.row('Change', plainPeso(order.change));
   out
     ..rule()
     ..center(p.footer)
@@ -57,8 +57,9 @@ Uint8List testBytes(PrinterSettings p) =>
 
 /// These printers have no peso sign, and differ in how they print accents.
 String plain(String s) {
-  const from = 'áàâäãåéèêëíìîïóòôöõúùûüñçÁÀÂÄÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ₱‘’“”–—';
-  const to = 'aaaaaaeeeeiiiiooooouuuuncAAAAAAEEEEIIIIOOOOOUUUUNCP\'\'""--';
+  s = s.replaceAll('₱', '');
+  const from = 'áàâäãåéèêëíìîïóòôöõúùûüñçÁÀÂÄÃÅÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ‘’“”–—';
+  const to = 'aaaaaaeeeeiiiiooooouuuuncAAAAAAEEEEIIIIOOOOOUUUUNC\'\'""--';
   return s.split('').map((c) {
     final i = from.indexOf(c);
     if (i >= 0) return to[i];

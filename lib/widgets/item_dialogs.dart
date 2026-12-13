@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
+import 'common.dart';
 
 final _decimal = FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}\.?\d{0,2}'));
 
@@ -118,7 +119,11 @@ class _MenuItemDialogState extends State<MenuItemDialog> {
               DropdownButtonFormField<Category>(
                 initialValue: _category,
                 items: [for (final c in Category.values) DropdownMenuItem(value: c, child: Text(c.label))],
-                onChanged: (v) => setState(() => _category = v ?? _category),
+                onChanged: (v) => setState(() {
+                  if (v == null || v == _category) return;
+                  _category = v;
+                  _copyFrom = null; // Only items of the same category are offered.
+                }),
               ),
             ),
             if (_category == Category.other)
@@ -138,11 +143,13 @@ class _MenuItemDialogState extends State<MenuItemDialog> {
               _Field(
                 'Start with ingredients from',
                 DropdownButtonFormField<MenuItem?>(
+                  key: ValueKey(_category),
                   initialValue: _copyFrom,
                   isExpanded: true,
                   items: [
                     const DropdownMenuItem(value: null, child: Text('None, start empty')),
-                    for (final m in store.menu) DropdownMenuItem(value: m, child: Text(m.name)),
+                    for (final m in store.menu.where((m) => m.category == _category))
+                      DropdownMenuItem(value: m, child: Text(m.name)),
                   ],
                   onChanged: (v) => setState(() => _copyFrom = v),
                 ),
@@ -206,6 +213,7 @@ class _IngredientDialogState extends State<IngredientDialog> {
     final store = Cafe.of(context);
     final sure = await confirmRemove(context, _old!.name, 'Its stock count will be deleted. Recorded expenses stay.');
     if (!sure || !mounted) return;
+    toast(context, '${_old.name} removed from stock');
     Navigator.pop(context);
     store.removeIngredient(_old);
   }
@@ -500,6 +508,7 @@ class _SizeDialogState extends State<SizeDialog> {
                     cups: cups ?? 0,
                     cupCost: (cost ?? 0) * 100,
                   );
+                  toast(context, _old == null ? 'Cup size $name added' : 'Cup size $name updated');
                   Navigator.pop(context);
                 }
               : null,
@@ -594,6 +603,7 @@ class _AddOnDialogState extends State<AddOnDialog> {
               ? null
               : () {
                   store.saveAddOn(_old, AddOn(name, (price * 100).round(), id, amount));
+                  toast(context, _old == null ? 'Add-on $name added' : 'Add-on $name updated');
                   Navigator.pop(context);
                 },
           child: Text(_old == null ? 'Add' : 'Save'),

@@ -36,6 +36,8 @@ The PC has no working Python and no `gh`. Use Node for scripts.
 | Android or Windows, no `API_URL` | `LocalDb` | SQLite file `cafe.db` on the device |
 | Web, no `API_URL` | `null` | Sample data in memory, lost on refresh |
 
+On Android, `LocalDb.saveCopy` also puts a JSON copy in `Documents/Love and Grace Cafe` through `lib/api/backup_folder.dart` and `Copies.kt`: 20 seconds after the first start of a day, after a cash count, when the app goes to the background, and before a restore. It keeps one file a day, 14 files. Each install has its own mark in the file name, so a reset app never replaces older copies. The files survive an uninstall, but not a lost tablet; "Save a backup" in Settings > Data is for that. **Writing to Documents is not yet tried on a real tablet.**
+
 ## Code map
 
 - `lib/store.dart`: `CafeStore`, all state and business rules. Widgets get it with `Cafe.of(context)`.
@@ -54,13 +56,18 @@ The PC has no working Python and no `gh`. Use Node for scripts.
 - Tablets hold real records. New JSON fields need a default when missing, so old databases and backup files still open. A change to the SQLite tables needs a higher `version` and an `onUpgrade`.
 - Menu items are never deleted, only marked `removed`, because past sales name them.
 - Placing an order takes its ingredients from stock, paid or not. Only cash payments go into the vault.
+- Opening cash is the total left from the day before, plus what is **added** in Start day (a second move of kind `opening`). Start day never replaces the old cash; only saving a cash count corrects the total. Selling is blocked until then: adding an item, Pay now, Pay later and Take payment go through `ensureDayStarted`, which opens the dialog. Start day asks for one amount; only the count in Vault, for closing, asks for bills and coins (`lib/widgets/vault_cash.dart`), saved as a move of kind `count`. Owners see past days under History (`CafeStore.cashHistory`).
+- Only the tab on screen rebuilds when the store changes: `Shell` wraps each tab in a `Cafe` with `active`, and a tab is first built when opened. Use `Cafe.read` where no rebuild is needed. Lists that grow through the day start short with a "Show all".
+- `Shell` checks every minute for a new day (`checkDay`), but waits while a dialog or an order is open.
+- Drinks and pastries are drawn in `lib/widgets/cup.dart` from the recipe and the ingredient color; there are no picture files.
 - Menus, Analytics and Settings are for owners only (`_ownerTabs` in `lib/main.dart`). `_tabs` is indexed by position there, in the badges and in `?tab=`.
+- Every add, edit, remove or recorded amount ends with a `toast()` that names it; use `bad: true` when it failed. Ask first before removing something (`confirmRemove`).
 - Every screen must fit from 360x640 to 1366x768, upright and sideways. `test/widget_test.dart` checks this.
 
 ## Printing
 
 - Hardware: JK-5802H (58 mm, USB + Bluetooth) with the MC405 cash drawer plugged into the printer. The drawer has no link of its own.
-- `lib/printing/escpos.dart` builds the bytes and must say the same as `ReceiptView`. Paper text is plain ASCII: `plain()` turns ₱ into P and ñ into n.
+- `lib/printing/escpos.dart` builds the bytes and must say the same as `ReceiptView`. Paper text is plain ASCII: `plain()` drops ₱ and turns ñ into n. Receipts show amounts with `plainPeso()`, on screen too.
 - `lib/printing/printer_link.dart` talks to `MainActivity.kt` over Bluetooth serial. Android only; elsewhere `CafeStore.link` is null and nothing prints. USB is not supported.
 - The chosen printer is saved on the tablet by the Kotlin side, not in settings or backups.
 - A printer problem must never block or undo a sale. Never say something printed unless the send worked. The printer does not report empty paper.

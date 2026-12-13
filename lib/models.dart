@@ -27,6 +27,9 @@ String peso(int centavos, {bool sign = false}) {
   return '$prefix₱$whole.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
+/// [peso] without the sign, for receipts: the printer cannot print it.
+String plainPeso(int centavos) => peso(centavos).replaceAll('₱', '');
+
 String qty(double v) {
   final text = v.toStringAsFixed(1);
   return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
@@ -358,7 +361,8 @@ class Staff {
   }
 }
 
-enum CashKind { opening, sale, expense, other }
+/// `count` corrects the total after counting the real cash.
+enum CashKind { opening, sale, expense, count, other }
 
 class CashMove {
   CashMove(this.label, this.amount, this.time, {String? id, this.kind = CashKind.other}) : id = id ?? newId();
@@ -369,6 +373,32 @@ class CashMove {
   final String label;
   final int amount;
   final DateTime time;
+}
+
+/// The vault on one day.
+class CashDay {
+  CashDay(this.day, this.moves);
+  final DateTime day;
+
+  /// Oldest first, starting with what was left from the day before.
+  final List<CashMove> moves;
+
+  int _sum(Set<CashKind> kinds) => moves.where((m) => kinds.contains(m.kind)).fold(0, (s, m) => s + m.amount);
+
+  int get opening => _sum({CashKind.opening});
+  int get sales => _sum({CashKind.sale});
+  int get other => _sum({CashKind.expense, CashKind.other});
+  int get closing => moves.fold(0, (s, m) => s + m.amount);
+
+  /// What was short (negative) or over. Counting again after a mistake evens
+  /// it out.
+  int get difference => _sum({CashKind.count});
+
+  /// The cash found at the last count, or null when nobody counted.
+  int? get counted {
+    final last = moves.lastIndexWhere((m) => m.kind == CashKind.count);
+    return last < 0 ? null : moves.take(last + 1).fold<int>(0, (s, m) => s + m.amount);
+  }
 }
 
 class ShopSettings {

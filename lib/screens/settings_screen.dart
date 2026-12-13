@@ -131,7 +131,12 @@ class _Toggle extends StatelessWidget {
     title: Text(label, style: T.body),
     subtitle: note == null ? null : Text(note!, style: T.small),
     value: value,
-    onChanged: onChanged,
+    onChanged: onChanged == null
+        ? null
+        : (v) {
+            onChanged!(v);
+            toast(context, '$label: ${v ? 'on' : 'off'}');
+          },
   );
 }
 
@@ -187,6 +192,8 @@ class _Receipt extends StatelessWidget {
         field('Shop name', p.shopName, (v) => p.shopName = v),
         field('Address', p.address, (v) => p.address = v),
         field('Message at the bottom', p.footer, (v) => p.footer = v),
+        const SizedBox(height: 12),
+        const Text('Saved as you type.', style: T.small),
       ],
     );
     final preview = Center(
@@ -231,14 +238,16 @@ class _PrinterState extends State<_Printer> {
   Future<void> _run(Future<String?> Function() work) async {
     setState(() => _busy = true);
     String? text;
+    var bad = false;
     try {
       text = await work();
     } on PrinterException catch (e) {
       text = e.message;
+      bad = true;
     }
     if (!mounted) return;
     setState(() => _busy = false);
-    if (text != null) toast(context, text);
+    if (text != null) toast(context, text, bad: bad);
   }
 
   Future<String?> _choose() async {
@@ -379,7 +388,10 @@ class _PrinterState extends State<_Printer> {
                   ButtonSegment(value: 80, label: Text('80 mm')),
                 ],
                 selected: {p.paperMm},
-                onSelectionChanged: (s) => store.updatePrinter((p) => p.paperMm = s.first),
+                onSelectionChanged: (s) {
+                  store.updatePrinter((p) => p.paperMm = s.first);
+                  toast(context, 'Paper width: ${s.first} mm');
+                },
               ),
             ),
             _Toggle(
@@ -460,6 +472,7 @@ class _Ordering extends StatelessWidget {
                                 'It will no longer be offered, and its cups will be taken out of Stock. Past orders stay the same.',
                               )) {
                                 store.removeSize(size);
+                                if (context.mounted) toast(context, 'Cup size ${size.label} removed');
                               }
                             },
                       icon: const Icon(Icons.delete_outline),
@@ -490,6 +503,11 @@ class _Payment extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
     final s = store.settings;
+    void discount(int by) {
+      store.updateSettings((s) => s.discountPercent += by);
+      toast(context, 'Senior/PWD discount: ${s.discountPercent}%');
+    }
+
     return _Pair(
       children: [
         _Card(
@@ -519,8 +537,8 @@ class _Payment extends StatelessWidget {
                 width: 52,
                 label: '${s.discountPercent}%',
                 what: 'discount',
-                onMinus: s.discountPercent <= 5 ? null : () => store.updateSettings((s) => s.discountPercent -= 5),
-                onPlus: s.discountPercent >= 50 ? null : () => store.updateSettings((s) => s.discountPercent += 5),
+                onMinus: s.discountPercent <= 5 ? null : () => discount(-5),
+                onPlus: s.discountPercent >= 50 ? null : () => discount(5),
               ),
             ),
           ],
@@ -580,6 +598,7 @@ class _AddOns extends StatelessWidget {
                       'It will no longer be offered. Past orders stay the same.',
                     )) {
                       store.saveAddOn(a, null);
+                      if (context.mounted) toast(context, 'Add-on ${a.name} removed');
                     }
                   },
                   icon: const Icon(Icons.delete_outline),
@@ -613,7 +632,16 @@ class _Data extends StatelessWidget {
         title: 'Saving',
         children: [
           _Row('Status', Tag.warn('Sample data')),
-          Text('This is a preview. Changes are lost on refresh. The tablet app saves everything.', style: T.small),
+          Text('This is a preview. Changes are lost on refresh.', style: T.small),
+          SizedBox(height: 16),
+          Text('On the tablet', style: T.strong),
+          SizedBox(height: 4),
+          Text(
+            'Every change is saved on the tablet at once, without internet. Once a day, and after each cash count, '
+            'a copy also goes to Internal storage > Documents > Love and Grace Cafe. '
+            'That copy stays even when the app is removed.',
+            style: T.small,
+          ),
         ],
       );
     }
@@ -642,6 +670,7 @@ class _Data extends StatelessWidget {
           )
         else
           const _Row('Kept on', Text('This tablet', style: T.small), note: 'Works without internet'),
+        if (api case LocalDb(:final file?)) _Path('Saved in', file, note: 'Android lets only this app open this file.'),
         if (unsent > 0) ...[
           _Row('Changes not saved yet', Text('$unsent', style: T.strong)),
           const Text('Keep the app open until these are saved.', style: T.small),
@@ -723,6 +752,7 @@ class _Staff extends StatelessWidget {
                       : () async {
                           if (await confirmRemove(context, s.name, 'They can no longer log in. Past orders stay.')) {
                             store.removeStaff(s);
+                            if (context.mounted) toast(context, '${s.name} removed');
                           }
                         },
                   icon: const Icon(Icons.delete_outline),
@@ -752,6 +782,32 @@ class _Backup extends StatefulWidget {
   State<_Backup> createState() => _BackupState();
 }
 
+/// Where a file is, in full. It can be long, so it wraps and can be copied.
+class _Path extends StatelessWidget {
+  const _Path(this.label, this.path, {this.note});
+  final String label;
+  final String path;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: T.body),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: C.sunken, borderRadius: BorderRadius.circular(4)),
+          child: SelectableText(path, style: T.small.copyWith(color: C.ink)),
+        ),
+        if (note != null) ...[const SizedBox(height: 4), Text(note!, style: T.small)],
+      ],
+    ),
+  );
+}
+
 class _BackupState extends State<_Backup> {
   bool _busy = false;
 
@@ -768,6 +824,11 @@ class _BackupState extends State<_Backup> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (message != null) toast(context, message);
+  }
+
+  Future<String?> _copyNow() async {
+    await widget.db.saveCopy();
+    return widget.db.copy.value.problem ?? 'Copy saved on the tablet';
   }
 
   Future<String?> _save() async {
@@ -823,14 +884,41 @@ class _BackupState extends State<_Backup> {
     return _Card(
       title: 'Backup',
       children: [
+        if (widget.db.folder != null) ...[
+          ValueListenableBuilder(
+            valueListenable: widget.db.copy,
+            builder: (_, copy, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Row(
+                  'Automatic copy',
+                  copy.problem != null
+                      ? const Tag.bad('Not saved')
+                      : copy.time == null
+                      ? const Tag.warn('None yet')
+                      : Tag('${shortDate(copy.time!)}, ${clock(copy.time!)}'),
+                  note: 'Made once a day, after each cash count, and when the app is closed.',
+                ),
+                if (copy.problem != null) Text(copy.problem!, style: T.small.copyWith(color: C.red)),
+                if (copy.path != null)
+                  _Path('Copy saved in', copy.path!, note: 'It stays there even when the app is removed. The last 14 are kept.'),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(onPressed: _busy ? null : () => _run(_copyNow), child: const Text('Make a copy now')),
+          ),
+          const Divider(height: 32),
+        ],
         _Row(
-          'Last backup',
+          'Last backup outside the tablet',
           last == null
               ? const Tag.warn('None yet')
               : old
               ? Tag.warn(shortDate(last))
               : Tag(shortDate(last)),
-          note: 'If the tablet is lost or broken, only a backup brings the records back.',
+          note: 'If the tablet is lost or broken, only this one brings the records back.',
         ),
         const Text('Save it to Google Drive or a USB drive, at least once a week.', style: T.small),
         const SizedBox(height: 16),

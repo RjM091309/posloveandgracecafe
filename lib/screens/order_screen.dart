@@ -6,6 +6,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/cup.dart';
+import '../widgets/vault_cash.dart';
 import 'checkout_dialog.dart';
 
 class OrderScreen extends StatefulWidget {
@@ -25,12 +26,15 @@ class _OrderScreenState extends State<OrderScreen> {
       await _explain(item);
       return;
     }
+    if (!await ensureDayStarted(context) || !mounted) return;
     final line = item.isDrink
         ? await showDialog<OrderLine>(context: context, builder: (_) => CustomizeDialog(item))
         : OrderLine(item);
     if (line == null || !mounted) return;
     if (!store.addToCart(line)) {
-      toast(context, 'Not enough ${store.missingWithCart(line).first.name.toLowerCase()}');
+      toast(context, 'Not enough ${store.missingWithCart(line).first.name.toLowerCase()}', bad: true);
+    } else {
+      toast(context, '${item.name} added to the order');
     }
   }
 
@@ -113,6 +117,14 @@ class _OrderScreenState extends State<OrderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // A phone has room for one warning; Vault still offers to start the day.
+          if (!store.dayStarted && (noStock == 0 || MediaQuery.sizeOf(context).height >= 700))
+            Warning(
+              'The day has not started',
+              'Start it before taking orders.',
+              action: 'Start day',
+              onAction: () => startDay(context),
+            ),
           if (noStock > 0)
             Warning(
               noStock == 1 ? '${store.withoutStock.single.name} has no stock' : '$noStock ingredients have no stock',
@@ -390,6 +402,10 @@ class CartView extends StatelessWidget {
   const CartView({super.key, this.inSheet = false});
   final bool inSheet;
 
+  Future<void> _onceStarted(BuildContext context, Future<void> Function(BuildContext) pay) async {
+    if (await ensureDayStarted(context) && context.mounted) await pay(context);
+  }
+
   Future<void> _charge(BuildContext context) async {
     final navigator = Navigator.of(context);
     if (inSheet) navigator.pop();
@@ -400,14 +416,25 @@ class CartView extends StatelessWidget {
     );
   }
 
+  Future<void> _clear(BuildContext context) async {
+    final store = Cafe.of(context);
+    final sure = await confirm(
+      context,
+      title: 'Clear this order?',
+      text: 'Everything in the current order will be taken out.',
+      cancel: 'Keep it',
+      action: 'Clear order',
+    );
+    if (!sure) return;
+    store.clearCart();
+    if (context.mounted) toast(context, 'Order cleared');
+  }
+
   Future<void> _payLater(BuildContext context) async {
     final store = Cafe.of(context);
     final navigator = Navigator.of(context);
-    var customer = store.customer.trim();
-    if (customer.isEmpty) {
-      customer = await showDialog<String>(context: context, builder: (_) => const PayLaterDialog()) ?? '';
-    }
-    if (customer.isEmpty || !context.mounted) return;
+    final customer = await showDialog<String>(context: context, builder: (_) => PayLaterDialog(name: store.customer));
+    if (customer == null || !context.mounted) return;
     store.placeOrder(customer: customer);
     toast(context, 'Sent to the barista. $customer pays later.');
     if (inSheet) navigator.pop();
@@ -426,7 +453,7 @@ class CartView extends StatelessWidget {
             child: Row(
               children: [
                 const Expanded(child: Text('Current order', style: T.heading)),
-                if (store.cart.isNotEmpty) TextButton(onPressed: store.clearCart, child: const Text('Clear')),
+                if (store.cart.isNotEmpty) TextButton(onPressed: () => _clear(context), child: const Text('Clear')),
                 if (inSheet) const CloseButton(),
               ],
             ),
@@ -466,10 +493,14 @@ class CartView extends StatelessWidget {
                                 AmountStepper(
                                   label: '${l.quantity}',
                                   what: l.item.name,
-                                  onMinus: () => store.decrease(l),
+                                  onMinus: () {
+                                    final last = l.quantity == 1;
+                                    store.decrease(l);
+                                    if (last) toast(context, '${l.item.name} taken out of the order');
+                                  },
                                   onPlus: () {
                                     if (!store.increase(l)) {
-                                      toast(context, 'Not enough stock for another ${l.item.name}');
+                                      toast(context, 'Not enough stock for another ${l.item.name}', bad: true);
                                     }
                                   },
                                 ),
@@ -494,7 +525,7 @@ class CartView extends StatelessWidget {
                       minimumSize: const Size.fromHeight(56),
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    onPressed: store.cart.isEmpty ? null : () => _payLater(context),
+                    onPressed: store.cart.isEmpty ? null : () => _onceStarted(context, _payLater),
                     child: const Text('Pay later'),
                   ),
                 ),
@@ -506,7 +537,7 @@ class CartView extends StatelessWidget {
                     minimumSize: const Size.fromHeight(56),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
-                  onPressed: store.cart.isEmpty ? null : () => _charge(context),
+                  onPressed: store.cart.isEmpty ? null : () => _onceStarted(context, _charge),
                   child: const Text('Pay now'),
                 ),
               ),
@@ -558,14 +589,17 @@ class _CustomerNameState extends State<_CustomerName> {
 
 /// Asks who the order is for, so it can be found when they pay.
 class PayLaterDialog extends StatefulWidget {
-  const PayLaterDialog({super.key});
+  const PayLaterDialog({super.key, this.name = ''});
+
+  /// Already typed on the order.
+  final String name;
 
   @override
   State<PayLaterDialog> createState() => _PayLaterDialogState();
 }
 
 class _PayLaterDialogState extends State<PayLaterDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.name);
 
   @override
   void dispose() {
@@ -591,7 +625,7 @@ class _PayLaterDialogState extends State<PayLaterDialog> {
             const SizedBox(height: 8),
             TextField(
               controller: _name,
-              autofocus: true,
+              autofocus: widget.name.isEmpty,
               textCapitalization: TextCapitalization.words,
               inputFormatters: [LengthLimitingTextInputFormatter(30)],
               onChanged: (_) => setState(() {}),

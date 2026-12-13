@@ -100,11 +100,5 @@ ThemeData cafeTheme() {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       titleTextStyle: T.title.copyWith(fontFamily: 'BeVietnamPro', fontSize: 19),
     ),
-    snackBarTheme: SnackBarThemeData(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: C.ink,
-      width: 360,
-      shape: shape,
-    ),
   );
 }
