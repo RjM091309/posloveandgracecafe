@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#17513D" rx="96"/><g transform="translate(35.84 35.84) scale(0.86)"><g transform="translate(-10 2)">
+ <ellipse cx="262" cy="404" rx="186" ry="46" fill="#F6EFE2"/>
+ <path d="M106 400 C118 428 190 440 262 440 C334 440 406 428 418 400 C400 418 334 428 262 428 C190 428 124 418 106 400 Z" fill="#17513D"/>
+ <ellipse cx="256" cy="392" rx="118" ry="24" fill="#17513D"/>
+ <path d="M366 246 C420 214 462 244 450 290 C440 330 396 352 336 352 L346 326 C384 324 414 308 420 284 C426 258 404 250 370 270 Z" fill="#F6EFE2"/>
+ <path d="M118 226 C118 312 156 378 214 396 H290 C348 378 386 312 386 226 Z" fill="#F6EFE2" stroke="#17513D" stroke-width="18"/>
+ <path d="M118 226 C118 312 156 378 214 396 H290 C348 378 386 312 386 226 Z" fill="#F6EFE2"/>
+ <ellipse cx="252" cy="226" rx="134" ry="40" fill="#F6EFE2"/>
+ <ellipse cx="252" cy="227" rx="118" ry="29" fill="#17513D"/>
+ <ellipse cx="252" cy="232" rx="104" ry="22" fill="#F6EFE2"/>
+ <path d="M176 234 C196 220 250 214 296 222 C262 222 214 226 198 238 C190 244 200 248 214 250 C190 250 168 244 176 234 Z" fill="#17513D"/>
+ <path d="M358 272 C348 318 324 352 290 370 C314 344 334 312 344 280 C347 271 360 264 358 272 Z" fill="#17513D"/>
+ <g transform="translate(106 372) rotate(-158) scale(0.95)"><ellipse rx="47" ry="33" fill="#F6EFE2" stroke="#17513D" stroke-width="9"/><path d="M-45 5 C-22 -15 -8 -8 2 0 C14 9 28 10 45 -6 C30 18 10 16 -2 8 C-14 0 -26 -4 -45 5 Z" fill="#17513D"/></g><g transform="translate(158 410) rotate(-24) scale(1)"><ellipse rx="47" ry="33" fill="#F6EFE2" stroke="#17513D" stroke-width="9"/><path d="M-45 5 C-22 -15 -8 -8 2 0 C14 9 28 10 45 -6 C30 18 10 16 -2 8 C-14 0 -26 -4 -45 5 Z" fill="#17513D"/></g>
+ <path d="M249 178 C224 154 176 134 178 94 C180 66 206 54 227 63 C243 70 250 84 251 100 C240 83 222 77 210 86 C192 103 222 136 249 178 Z" fill="#F6EFE2"/>
+ <path d="M256 178 C262 148 326 134 324 92 C322 64 298 54 277 63 C264 69 256 80 255 96 C266 81 284 77 295 88 C308 106 252 132 256 178 Z" fill="#F6EFE2"/></g></g></svg>

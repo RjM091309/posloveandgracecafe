@@ -1,0 +1,326 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'api/cafe_api.dart';
+import 'api/local_db.dart';
+import 'models.dart';
+import 'screens/analytics_screen.dart';
+import 'screens/ingredients_screen.dart';
+import 'screens/login_screen.dart';
+import 'screens/menus_screen.dart';
+import 'screens/order_screen.dart';
+import 'screens/queue_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/vault_screen.dart';
+import 'store.dart';
+import 'theme.dart';
+import 'widgets/common.dart';
+
+/// Set when building: `--dart-define=API_URL=https://example.com`.
+/// Empty means no server: the tablet keeps its own records, and the web
+/// preview runs on sample data.
+const _apiUrl = String.fromEnvironment('API_URL');
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  _fullScreen();
+  final ShopApi? api = _apiUrl.isNotEmpty
+      ? CafeApi(_apiUrl)
+      : kIsWeb
+      ? null
+      : LocalDb(starter: () => (CafeStore()..clearSamples()).data);
+  final store = CafeStore(api: api);
+  // `?fresh` in the preview's address shows what a new install starts with.
+  if (api == null && Uri.base.queryParameters.containsKey('fresh')) store.clearSamples();
+  runApp(CafeApp(store: store));
+}
+
+/// Hides the tablet's status and navigation bars. A swipe from the edge shows
+/// them for a moment, then they hide again by themselves.
+void _fullScreen() => SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+class CafeApp extends StatelessWidget {
+  const CafeApp({super.key, required this.store});
+  final CafeStore store;
+
+  @override
+  Widget build(BuildContext context) => Cafe(
+    store: store,
+    child: MaterialApp(
+      title: 'Love & Grace Cafe',
+      debugShowCheckedModeBanner: false,
+      theme: cafeTheme(),
+      home: const Shell(),
+    ),
+  );
+}
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    // Android can bring the bars back while another app was in front.
+    _fullScreen();
+    context.getInheritedWidgetOfExactType<Cafe>()!.notifier!.checkDay();
+  }
+
+  /// Menus, Analytics and Settings.
+  static const _ownerTabs = {3, 5, 6};
+
+  static const _tabs = [
+    ('Sell', Icons.add_shopping_cart, OrderScreen()),
+    ('Orders', Icons.coffee_maker_outlined, QueueScreen()),
+    ('Stock', Icons.inventory_2_outlined, IngredientsScreen()),
+    ('Menus', Icons.menu_book_outlined, MenusScreen()),
+    ('Vault', Icons.payments_outlined, VaultScreen()),
+    ('Analytics', Icons.bar_chart, AnalyticsScreen()),
+    ('Settings', Icons.settings_outlined, SettingsScreen()),
+  ];
+
+  /// `?tab=2` in the web address opens that screen directly.
+  int _tab = (int.tryParse(Uri.base.queryParameters['tab'] ?? '') ?? 0).clamp(0, _tabs.length - 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final store = Cafe.of(context);
+    if (store.api != null && (store.loading || !store.ready)) return const _Connecting();
+    if (store.user == null) return const LoginScreen();
+    final tabs = [
+      for (var i = 0; i < _tabs.length; i++)
+        if (store.isOwner || !_ownerTabs.contains(i)) i,
+    ];
+    if (!tabs.contains(_tab)) _tab = 0;
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final toMake = store.orders.where((o) => o.status == OrderStatus.preparing).length;
+    final low = store.ingredients.where((i) => i.isLow).length;
+    final outbox = store.outbox;
+    final unsent = outbox == null ? 0 : outbox.refused.length + (outbox.error == null ? 0 : outbox.waiting.length);
+    int badge(int i) => switch (i) {
+      1 => toMake,
+      2 => low,
+      6 => unsent,
+      _ => 0,
+    };
+
+    Widget item(int i) {
+      final (label, icon, _) = _tabs[i];
+      final on = i == _tab;
+      final color = on ? C.pine : const Color(0xFFD5E6DD);
+      return Semantics(
+        selected: on,
+        button: true,
+        child: Material(
+          color: on ? Colors.white : Colors.transparent,
+          borderRadius: BorderRadius.circular(4),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () {
+              store.restockFor(null);
+              setState(() => _tab = i);
+            },
+            child: SizedBox(
+              height: wide ? 66 : 56,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Badge(
+                    isLabelVisible: badge(i) > 0,
+                    label: Text('${badge(i)}'),
+                    backgroundColor: C.mango,
+                    textColor: C.ink,
+                    child: Icon(icon, size: 23, color: color),
+                  ),
+                  const SizedBox(height: 4),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(fontSize: wide ? 12 : 10.5, fontWeight: FontWeight.w600, color: color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final stack = IndexedStack(
+      index: _tab,
+      children: [for (final (i, (_, _, screen)) in _tabs.indexed) tabs.contains(i) ? screen : const SizedBox()],
+    );
+
+    final body = OpenTab(open: (tab) => setState(() => _tab = tab), child: stack);
+
+    return Scaffold(
+      body: SafeArea(
+        child: wide
+            ? Row(
+                children: [
+                  Container(
+                    width: 92,
+                    color: C.pine,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: ListView.separated(
+                            itemCount: tabs.length,
+                            separatorBuilder: (_, _) => const SizedBox(height: 6),
+                            itemBuilder: (_, i) => item(tabs[i]),
+                          ),
+                        ),
+                        const _LogOut(),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: body),
+                ],
+              )
+            : body,
+      ),
+      bottomNavigationBar: wide
+          ? null
+          : ColoredBox(
+              color: C.pine,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: [
+                      for (final i in tabs) Expanded(child: item(i)),
+                      const Expanded(child: _LogOut()),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// Names who is logged in; tapping it goes back to the login screen. An
+/// unfinished order stays in the cart.
+class _LogOut extends StatelessWidget {
+  const _LogOut();
+
+  Future<void> _ask(BuildContext context, CafeStore store) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Log out ${store.user?.name ?? ''}?'),
+        content: SizedBox(
+          width: 320,
+          child: Text(
+            store.cart.isEmpty
+                ? 'A PIN is needed to use the tablet again.'
+                : 'The current order stays here for whoever logs in next.',
+            style: T.body,
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Log out')),
+        ],
+      ),
+    );
+    if (sure == true) store.logOut();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = Cafe.of(context);
+    const color = Color(0xFFD5E6DD);
+    return Tooltip(
+      message: 'Log out',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(4),
+        onTap: () => _ask(context, store),
+        child: SizedBox(
+          height: 56,
+          width: double.infinity,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.lock_outline, size: 22, color: color),
+              const SizedBox(height: 4),
+              Text(
+                store.user?.name ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown until the server has answered for the first time, and on reload.
+class _Connecting extends StatelessWidget {
+  const _Connecting();
+
+  @override
+  Widget build(BuildContext context) {
+    final store = Cafe.of(context);
+    return Scaffold(
+      body: Center(
+        child: store.loading
+            ? const Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text('Loading the shop', style: T.body),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Panel(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Text('Cannot open the shop', style: T.heading),
+                        const SizedBox(height: 8),
+                        Text(store.loadError ?? '', style: T.body),
+                        const SizedBox(height: 4),
+                        if (store.api is CafeApi) const Text('Check the Wi-Fi, then try again.', style: T.small),
+                        const SizedBox(height: 20),
+                        FilledButton(onPressed: store.reload, child: const Text('Try again')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}

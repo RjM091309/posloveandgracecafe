@@ -1,0 +1,462 @@
+import 'package:cafe_pos/main.dart';
+import 'package:cafe_pos/models.dart';
+import 'package:cafe_pos/store.dart';
+import 'package:cafe_pos/widgets/ingredient_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Future<CafeStore> start(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final store = CafeStore();
+  store.user = store.staff.first;
+  await tester.pumpWidget(CafeApp(store: store));
+  await tester.pumpAndSettle();
+  return store;
+}
+
+void main() {
+  test('peso formats centavos', () {
+    expect(peso(0), '₱0.00');
+    expect(peso(123456789), '₱1,234,567.89');
+    expect(peso(-15000), '-₱150.00');
+  });
+
+  for (final size in const [
+    Size(1366, 768),
+    Size(1280, 800),
+    Size(800, 1280),
+    Size(1024, 600),
+    Size(600, 1024),
+    Size(1024, 768),
+    Size(768, 1024),
+    Size(390, 844),
+    Size(360, 640),
+  ]) {
+    testWidgets('every screen fits at $size', (tester) async {
+      await start(tester, size);
+      for (final tab in ['Orders', 'Stock', 'Menus', 'Vault', 'Analytics', 'Settings', 'Sell']) {
+        await tester.tap(find.text(tab).last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: tab);
+      }
+    });
+
+    testWidgets('cash sale at $size updates stock, vault and queue', (tester) async {
+      final store = await start(tester, size);
+      final beans = store.ingredient('beans').stock;
+      final cash = store.cashExpected;
+
+      await tester.tap(find.text('Americano').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add ₱110.00'));
+      await tester.pumpAndSettle();
+      if (find.text('View order (1)').evaluate().isNotEmpty) {
+        await tester.tap(find.text('View order (1)'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Pay now'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('₱500'));
+      await tester.tap(find.text('₱500'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Complete sale'));
+      await tester.tap(find.text('Complete sale'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Give change'), findsOneWidget);
+      expect(find.text('₱390.00'), findsWidgets);
+      expect(store.ingredient('beans').stock, beans - 18);
+      expect(store.cashExpected, cash + 11000);
+      expect(store.orders.first.status, OrderStatus.preparing);
+      expect(store.cart, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('cash-out counted as an expense reaches vault and analytics', (tester) async {
+    final store = await start(tester, const Size(390, 844));
+    final cash = store.cashExpected;
+    final spent = store.buckets(Period.days).last.expenses;
+    await tester.tap(find.text('Vault'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cash out'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '200');
+    await tester.enterText(find.byType(TextField).at(1), 'Bought milk');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Record cash out'));
+    await tester.pumpAndSettle();
+    expect(store.cashExpected, cash - 20000);
+    expect(store.buckets(Period.days).last.expenses, spent + 20000);
+  });
+
+  testWidgets('every analytics period and the table fit on a small phone', (tester) async {
+    await start(tester, const Size(360, 640));
+    await tester.tap(find.text('Analytics'));
+    await tester.pumpAndSettle();
+    for (final p in Period.values) {
+      await tester.tap(find.text(p.label));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Show table'));
+      await tester.tap(find.text('Show table'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show chart'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: p.label);
+    }
+  });
+
+  test('period totals agree with categories and deposits are not expenses', () {
+    final store = CafeStore();
+    for (final p in Period.values) {
+      final b = store.buckets(p);
+      for (var i = 1; i < b.length; i++) {
+        expect(b[i].start, b[i - 1].end);
+      }
+      final total = b.fold(0, (s, x) => s + x.expenses);
+      final split = store.expensesByCategory(b.first.start, b.last.end).fold(0, (s, x) => s + x.$2);
+      expect(split, total);
+      expect(b.every((x) => x.sales >= 0), isTrue);
+    }
+    final before = store.buckets(Period.days).last.expenses;
+    store.moveCash('Bank deposit', -50000);
+    expect(store.buckets(Period.days).last.expenses, before);
+    store.restock(store.ingredient('matcha'), 100);
+    expect(store.buckets(Period.days).last.expenses, before + 65000);
+  });
+
+  for (final size in const [Size(1280, 800), Size(800, 1280), Size(360, 640)]) {
+    testWidgets('add a recipe, give it an ingredient and sell it at $size', (tester) async {
+      final store = await start(tester, size);
+      await tester.tap(find.text('Menus').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add menu'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Iced Mocha'), 'Long Black');
+      await tester.enterText(find.widgetWithText(TextField, '₱ '), '99.50');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Add menu').last);
+      await tester.pumpAndSettle();
+
+      final item = store.menu.last;
+      expect((item.name, item.price), ('Long Black', 9950));
+      expect(store.servingsLeft(item), 0);
+
+      // The picker opens by itself: tap several, change one's mind, save once.
+      for (final name in ['Espresso beans', 'Fresh milk', 'Fresh milk', 'Filtered water']) {
+        final tile = find.descendant(of: find.byType(IngredientPicker), matching: find.text(name));
+        await tester.scrollUntilVisible(
+          tile,
+          80,
+          scrollable: find.descendant(of: find.byType(GridView), matching: find.byType(Scrollable)).last,
+        );
+        await tester.ensureVisible(tile);
+        await tester.pumpAndSettle();
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Save (2)'));
+      await tester.pumpAndSettle();
+      expect(item.recipe.map((r) => r.ingredientId), ['beans', 'water']);
+      expect(item.recipe.first.amount, 18);
+
+      await tester.ensureVisible(find.text('18 g'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('18 g'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '20');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(item.recipe.first.amount, 20);
+      expect(store.addToCart(OrderLine(item)), isTrue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('new ingredient form fits and saves on a small phone', (tester) async {
+    final store = await start(tester, const Size(360, 640));
+    await tester.tap(find.text('Stock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New ingredient'));
+    await tester.pumpAndSettle();
+    for (final (i, text) in ['Hazelnut syrup', '750', '200', '0.45'].indexed) {
+      await tester.enterText(find.byType(TextField).at(i), text);
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add ingredient'));
+    await tester.pumpAndSettle();
+    final i = store.ingredients.last;
+    expect((i.name, i.stock, i.unitCost), ('Hazelnut syrup', 750, 45));
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    // It is unused, so it can be edited and then removed.
+    final edit = find.text('Edit').last;
+    await tester.scrollUntilVisible(find.text('Hazelnut syrup'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), '500');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((i.stock, i.unitCost), (500, 45));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove ingredient'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove ingredient'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(store.ingredients.contains(i), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('restocking records the price paid', (tester) async {
+    final store = await start(tester, const Size(800, 1280));
+    final oat = store.ingredient('oat');
+    final cash = store.cashExpected;
+    await tester.tap(find.text('Stock'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restock').first); // Oat milk is the first low item.
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '2000');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Add stock')).onPressed, isNull);
+    await tester.enterText(find.byType(TextField).at(1), '450.50');
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add stock'));
+    await tester.pumpAndSettle();
+    expect(oat.stock, 2900);
+    expect(oat.unitCost, closeTo(22.525, .0001));
+    expect(store.expenses.first.amount, 45050);
+    expect(store.cashExpected, cash - 45050);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final size in const [Size(1280, 800), Size(800, 1280), Size(360, 640)]) {
+    testWidgets('pay later goes to the barista, then is paid from Orders at $size', (tester) async {
+      final store = await start(tester, size);
+      final cash = store.cashExpected;
+      final beans = store.ingredient('beans').stock;
+      final sales = store.buckets(Period.days).last.sales;
+      store.addToCart(OrderLine(store.menu.first));
+      await tester.pumpAndSettle();
+      if (find.text('View order (1)').evaluate().isNotEmpty) {
+        await tester.tap(find.text('View order (1)'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Pay later'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'Joy');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send to barista'));
+      await tester.pumpAndSettle();
+
+      final order = store.orders.first;
+      expect((order.customer, order.isPaid, order.status), ('Joy', false, OrderStatus.preparing));
+      expect(store.cart, isEmpty);
+      expect(store.ingredient('beans').stock, beans - 18);
+      expect(store.cashExpected, cash);
+      expect(store.buckets(Period.days).last.sales, sales);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Orders').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unpaid (2)'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Take payment ₱110.00'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Take payment ₱110.00'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Exact'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Exact'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Complete sale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Complete sale'));
+      await tester.pumpAndSettle();
+      expect(order.isPaid, isTrue);
+      expect(store.orders.where((o) => o.number == order.number).length, 1);
+      expect(store.ingredient('beans').stock, beans - 18);
+      expect(store.cashExpected, cash + 11000);
+      expect(store.buckets(Period.days).last.sales, sales + 11000);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final size in const [Size(1280, 800), Size(800, 1280), Size(360, 640)]) {
+    testWidgets('every settings section fits at $size', (tester) async {
+      await start(tester, size);
+      await tester.tap(find.text('Settings').last);
+      await tester.pumpAndSettle();
+      for (final s in ['Printer and vault', 'Ordering', 'Payment', 'Add-ons', 'Shop and receipt']) {
+        await tester.ensureVisible(find.text(s));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(s));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: s);
+      }
+    });
+  }
+
+  testWidgets('settings change how orders and payment work', (tester) async {
+    final store = await start(tester, const Size(1280, 800));
+    store.updateSettings(
+      (s) => s
+        ..payLater = false
+        ..methods.clear()
+        ..discountPercent = 10,
+    );
+    store.saveSize(store.sizes.last, label: 'Large', ounces: 16, extra: 4000);
+    store.saveAddOn(null, const AddOn('Ube swirl', 2500, 'ube', 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Pay later'), findsNothing);
+    await tester.tap(find.text('Americano').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Large 16 oz +₱40'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ube swirl +₱25'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add ₱175.00'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay now'));
+    await tester.pumpAndSettle();
+    expect(find.text('GCash'), findsNothing);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('₱157.50'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('add a cup size and sell in it', (tester) async {
+    final store = await start(tester, const Size(360, 640));
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ordering'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ordering'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('New size'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New size'));
+    await tester.pumpAndSettle();
+    for (final (i, text) in ['Extra Large', '24', '45', '50', '8'].indexed) {
+      await tester.enterText(find.byType(TextField).at(i), text);
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add size'));
+    await tester.pumpAndSettle();
+    expect(store.sizes.map((s) => s.label), ['Regular', 'Large', 'Extra Large']);
+    expect(store.ingredient(store.sizes.last.cupId).stock, 50);
+
+    await tester.tap(find.text('Sell'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Americano').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Extra Large 24 oz +₱45'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add ₱155.00'));
+    await tester.pumpAndSettle();
+    expect(store.cart.single.needs['beans'], 36);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('removing sizes keeps the shop working', () {
+    final store = CafeStore();
+    final latte = store.menu.firstWhere((m) => m.id == 'latte');
+    store.saveSize(null, label: 'Small', ounces: 8, extra: -2000, cups: 30, cupCost: 400);
+    expect(store.baseSize.label, 'Regular');
+    store.addToCart(OrderLine(latte));
+    store.removeSize(CupSize.regular);
+    expect(store.cart, isEmpty);
+    expect(store.ingredients.any((i) => i.id == 'cup12'), isFalse);
+    expect(store.servingsLeft(latte), greaterThan(0));
+    expect(store.costOf(latte), greaterThan(0));
+    store.removeSize(CupSize.large);
+    store.removeSize(store.sizes.single);
+    expect(store.sizes.single.label, 'Small');
+  });
+
+  test('add-ons can be edited, removed, and free their ingredient', () {
+    final store = CafeStore();
+    final oat = store.addOns.firstWhere((a) => a.ingredientId == 'oat');
+    store.saveAddOn(oat, const AddOn('Oat milk', 5000, 'oat', 80));
+    expect(store.addOns[1].price, 5000);
+    expect(store.removalBlock(store.ingredient('oat')), isNotNull);
+    store.saveAddOn(store.addOns[1], null);
+    expect(store.removalBlock(store.ingredient('oat')), isNull);
+  });
+
+  testWidgets('tabs, buttons and search share one height', (tester) async {
+    await start(tester, const Size(1280, 800));
+    expect(tester.getSize(find.byType(TextField).first).height, 48);
+    for (final tab in ['Sell', 'Orders', 'Stock', 'Vault', 'Analytics']) {
+      await tester.tap(find.text(tab).last);
+      await tester.pumpAndSettle();
+      final controls = [
+        ...find
+            .descendant(
+              of: find.byWidgetPredicate((w) => w is SegmentedButton),
+              matching: find.byWidgetPredicate((w) => w is Material && w.type == MaterialType.button),
+            )
+            .evaluate(),
+        ...find.byType(FilledButton).evaluate(),
+      ];
+      expect(controls, isNotEmpty);
+      for (final c in controls) {
+        final height = c.size!.height;
+        // The two pay buttons are deliberately larger.
+        expect(height, anyOf(48, 56), reason: '$tab: ${c.widget}');
+      }
+    }
+  });
+
+  test('ingredients in use cannot be removed', () {
+    final store = CafeStore();
+    final count = store.ingredients.length;
+    for (final id in ['beans', 'oat', 'cup12']) {
+      expect(store.removalBlock(store.ingredient(id)), isNotNull);
+      store.removeIngredient(store.ingredient(id));
+    }
+    expect(store.ingredients.length, count);
+    store.removeItem(store.menu.firstWhere((m) => m.id == 'iube'));
+    store.removeIngredient(store.ingredient('ube'));
+    expect(store.ingredients.length, count - 1);
+  });
+
+  test('price changes and removals leave past sales alone', () {
+    final store = CafeStore();
+    final latte = store.menu.firstWhere((m) => m.id == 'latte');
+    int total() => store.buckets(Period.months).fold(0, (s, b) => s + b.sales);
+    final before = total();
+    store.saveItem(latte, name: 'Latte', price: 99900, category: latte.category, iced: latte.iced);
+    expect(total(), before);
+    store.addToCart(OrderLine(latte));
+    store.removeItem(latte);
+    expect(total(), before);
+    expect(store.cart, isEmpty);
+    expect(store.menu.contains(latte), isFalse);
+  });
+
+  test('cannot sell past available stock', () {
+    final store = CafeStore();
+    MenuItem item(String id) => store.menu.firstWhere((m) => m.id == id);
+    expect(store.addToCart(OrderLine(item('matcha'))), isFalse);
+    expect(store.addToCart(OrderLine(item('banana'), quantity: 4)), isTrue);
+    expect(store.increase(store.cart.single), isFalse);
+    expect(store.cart.single.quantity, 4);
+  });
+}

@@ -1,0 +1,980 @@
+{
+  "ingredients": [
+    {
+      "id": "beans",
+      "name": "Espresso beans",
+      "unit": "g",
+      "stock": 2400.0,
+      "full": 5000.0,
+      "low": 800.0,
+      "unitCost": 95.0,
+      "color": "#3B2114",
+      "layer": "shot",
+      "volume": 3.0
+    },
+    {
+      "id": "milk",
+      "name": "Fresh milk",
+      "unit": "ml",
+      "stock": 7200.0,
+      "full": 12000.0,
+      "low": 3000.0,
+      "unitCost": 10.0,
+      "color": "#F3E9DA",
+      "layer": "base",
+      "volume": 1.0
+    },
+    {
+      "id": "oat",
+      "name": "Oat milk",
+      "unit": "ml",
+      "stock": 900.0,
+      "full": 4000.0,
+      "low": 1000.0,
+      "unitCost": 19.0,
+      "color": "#E6D5B8",
+      "layer": "base",
+      "volume": 1.0
+    },
+    {
+      "id": "condensed",
+      "name": "Condensed milk",
+      "unit": "ml",
+      "stock": 1500.0,
+      "full": 3000.0,
+      "low": 600.0,
+      "unitCost": 22.0,
+      "color": "#F2D9A0",
+      "layer": "syrup",
+      "volume": 1.4
+    },
+    {
+      "id": "vanilla",
+      "name": "Vanilla syrup",
+      "unit": "ml",
+      "stock": 620.0,
+      "full": 1500.0,
+      "low": 300.0,
+      "unitCost": 45.0,
+      "color": "#E3B768",
+      "layer": "syrup",
+      "volume": 1.4
+    },
+    {
+      "id": "caramel",
+      "name": "Caramel sauce",
+      "unit": "ml",
+      "stock": 280.0,
+      "full": 1500.0,
+      "low": 300.0,
+      "unitCost": 48.0,
+      "color": "#C2741F",
+      "layer": "syrup",
+      "volume": 1.8
+    },
+    {
+      "id": "choco",
+      "name": "Chocolate sauce",
+      "unit": "ml",
+      "stock": 840.0,
+      "full": 1500.0,
+      "low": 300.0,
+      "unitCost": 42.0,
+      "color": "#5A2E1C",
+      "layer": "syrup",
+      "volume": 1.6
+    },
+    {
+      "id": "ube",
+      "name": "Ube halaya",
+      "unit": "g",
+      "stock": 1100.0,
+      "full": 2000.0,
+      "low": 400.0,
+      "unitCost": 38.0,
+      "color": "#7A4FA3",
+      "layer": "syrup",
+      "volume": 1.6
+    },
+    {
+      "id": "strawberry",
+      "name": "Strawberry puree",
+      "unit": "ml",
+      "stock": 700.0,
+      "full": 1500.0,
+      "low": 300.0,
+      "unitCost": 40.0,
+      "color": "#D9485A",
+      "layer": "syrup",
+      "volume": 1.5
+    },
+    {
+      "id": "matcha",
+      "name": "Matcha powder",
+      "unit": "g",
+      "stock": 3.0,
+      "full": 250.0,
+      "low": 50.0,
+      "unitCost": 650.0,
+      "color": "#7FA650",
+      "layer": "shot",
+      "volume": 14.0
+    },
+    {
+      "id": "water",
+      "name": "Filtered water",
+      "unit": "ml",
+      "stock": 18000.0,
+      "full": 20000.0,
+      "low": 4000.0,
+      "unitCost": 0.5,
+      "color": "#6E4327",
+      "layer": "base",
+      "volume": 1.0
+    },
+    {
+      "id": "ice",
+      "name": "Ice",
+      "unit": "g",
+      "stock": 6500.0,
+      "full": 10000.0,
+      "low": 2500.0,
+      "unitCost": 1.0,
+      "color": "#CFE3EA",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "cup12",
+      "name": "Cup and lid, 12 oz",
+      "unit": "pcs",
+      "stock": 140.0,
+      "full": 300.0,
+      "low": 60.0,
+      "unitCost": 550.0,
+      "color": "#B9C4BE",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "cup16",
+      "name": "Cup and lid, 16 oz",
+      "unit": "pcs",
+      "stock": 48.0,
+      "full": 300.0,
+      "low": 60.0,
+      "unitCost": 650.0,
+      "color": "#93A29A",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "ensaymada",
+      "name": "Ensaymada",
+      "unit": "pcs",
+      "stock": 14.0,
+      "full": 24.0,
+      "low": 6.0,
+      "unitCost": 3800.0,
+      "color": "#E9C46A",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "croissant",
+      "name": "Butter croissant",
+      "unit": "pcs",
+      "stock": 9.0,
+      "full": 20.0,
+      "low": 5.0,
+      "unitCost": 4800.0,
+      "color": "#D69A4A",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "cookie",
+      "name": "Choco chip cookie",
+      "unit": "pcs",
+      "stock": 22.0,
+      "full": 40.0,
+      "low": 10.0,
+      "unitCost": 2600.0,
+      "color": "#A9713C",
+      "layer": "none",
+      "volume": 1.0
+    },
+    {
+      "id": "banana",
+      "name": "Banana bread slice",
+      "unit": "pcs",
+      "stock": 4.0,
+      "full": 16.0,
+      "low": 5.0,
+      "unitCost": 3200.0,
+      "color": "#C99A4B",
+      "layer": "none",
+      "volume": 1.0
+    }
+  ],
+  "menuItems": [
+    {
+      "id": "americano",
+      "name": "Americano",
+      "category": "hot",
+      "price": 11000,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "water",
+          "amount": 200.0
+        }
+      ]
+    },
+    {
+      "id": "latte",
+      "name": "Cafe Latte",
+      "category": "hot",
+      "price": 14000,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 210.0
+        }
+      ]
+    },
+    {
+      "id": "cappuccino",
+      "name": "Cappuccino",
+      "category": "hot",
+      "price": 13500,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 150.0
+        }
+      ]
+    },
+    {
+      "id": "spanish",
+      "name": "Spanish Latte",
+      "category": "hot",
+      "price": 15000,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 170.0
+        },
+        {
+          "ingredientId": "condensed",
+          "amount": 30.0
+        }
+      ]
+    },
+    {
+      "id": "macchiato",
+      "name": "Caramel Macchiato",
+      "category": "hot",
+      "price": 16500,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 180.0
+        },
+        {
+          "ingredientId": "vanilla",
+          "amount": 10.0
+        },
+        {
+          "ingredientId": "caramel",
+          "amount": 15.0
+        }
+      ]
+    },
+    {
+      "id": "mocha",
+      "name": "Cafe Mocha",
+      "category": "hot",
+      "price": 16000,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 180.0
+        },
+        {
+          "ingredientId": "choco",
+          "amount": 30.0
+        }
+      ]
+    },
+    {
+      "id": "iamericano",
+      "name": "Iced Americano",
+      "category": "iced",
+      "price": 12000,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "water",
+          "amount": 160.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "ispanish",
+      "name": "Iced Spanish Latte",
+      "category": "iced",
+      "price": 16000,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 150.0
+        },
+        {
+          "ingredientId": "condensed",
+          "amount": 35.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "iube",
+      "name": "Iced Ube Latte",
+      "category": "iced",
+      "price": 17500,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 140.0
+        },
+        {
+          "ingredientId": "ube",
+          "amount": 35.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "icaramel",
+      "name": "Iced Caramel Latte",
+      "category": "iced",
+      "price": 17000,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "beans",
+          "amount": 18.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 150.0
+        },
+        {
+          "ingredientId": "caramel",
+          "amount": 25.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "matcha",
+      "name": "Iced Matcha Latte",
+      "category": "other",
+      "price": 17000,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "matcha",
+          "amount": 4.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 170.0
+        },
+        {
+          "ingredientId": "vanilla",
+          "amount": 15.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "strawberry",
+      "name": "Strawberry Milk",
+      "category": "other",
+      "price": 15000,
+      "iced": true,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "strawberry",
+          "amount": 45.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 180.0
+        },
+        {
+          "ingredientId": "ice",
+          "amount": 120.0
+        }
+      ]
+    },
+    {
+      "id": "hotchoco",
+      "name": "Hot Chocolate",
+      "category": "other",
+      "price": 13000,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "choco",
+          "amount": 45.0
+        },
+        {
+          "ingredientId": "milk",
+          "amount": 200.0
+        }
+      ]
+    },
+    {
+      "id": "ensaymada",
+      "name": "Ensaymada",
+      "category": "pastry",
+      "price": 7500,
+      "iced": false,
+      "icon": "donut",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "ensaymada",
+          "amount": 1.0
+        }
+      ]
+    },
+    {
+      "id": "croissant",
+      "name": "Butter Croissant",
+      "category": "pastry",
+      "price": 9500,
+      "iced": false,
+      "icon": "bread",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "croissant",
+          "amount": 1.0
+        }
+      ]
+    },
+    {
+      "id": "cookie",
+      "name": "Choco Chip Cookie",
+      "category": "pastry",
+      "price": 6500,
+      "iced": false,
+      "icon": "cookie",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "cookie",
+          "amount": 1.0
+        }
+      ]
+    },
+    {
+      "id": "banana",
+      "name": "Banana Bread",
+      "category": "pastry",
+      "price": 8000,
+      "iced": false,
+      "icon": "slice",
+      "removed": false,
+      "recipe": [
+        {
+          "ingredientId": "banana",
+          "amount": 1.0
+        }
+      ]
+    }
+  ],
+  "cupSizes": [
+    {
+      "id": "cup12",
+      "label": "Regular",
+      "ounces": 12.0,
+      "extra": 0
+    },
+    {
+      "id": "cup16",
+      "label": "Large",
+      "ounces": 16.0,
+      "extra": 2500
+    }
+  ],
+  "addOns": [
+    {
+      "id": "shot",
+      "name": "Extra shot",
+      "price": 3000,
+      "ingredientId": "beans",
+      "amount": 9.0
+    },
+    {
+      "id": "oat",
+      "name": "Oat milk",
+      "price": 4000,
+      "ingredientId": "oat",
+      "amount": 60.0
+    },
+    {
+      "id": "vanilla",
+      "name": "Vanilla",
+      "price": 2000,
+      "ingredientId": "vanilla",
+      "amount": 10.0
+    },
+    {
+      "id": "caramel",
+      "name": "Caramel",
+      "price": 2000,
+      "ingredientId": "caramel",
+      "amount": 10.0
+    }
+  ],
+  "orders": [
+    {
+      "id": "e1354cc9-19e5-4947-8702-cfb9a3e40f34",
+      "number": 1044,
+      "time": "2026-12-13T12:10:55.885376Z",
+      "customer": "Mark",
+      "cashier": "",
+      "status": "preparing",
+      "lines": [
+        {
+          "itemId": "ispanish",
+          "name": "Iced Spanish Latte",
+          "basePrice": 16000,
+          "size": {
+            "id": "cup12",
+            "label": "Regular",
+            "ounces": 12.0,
+            "extra": 0
+          },
+          "sweetness": 50,
+          "addOns": [],
+          "quantity": 1,
+          "total": 16000
+        },
+        {
+          "itemId": "mocha",
+          "name": "Cafe Mocha",
+          "basePrice": 16000,
+          "size": {
+            "id": "cup16",
+            "label": "Large",
+            "ounces": 16.0,
+            "extra": 2500
+          },
+          "sweetness": 100,
+          "addOns": [
+            {
+              "id": "shot",
+              "name": "Extra shot",
+              "price": 3000,
+              "ingredientId": "beans",
+              "amount": 9.0
+            }
+          ],
+          "quantity": 1,
+          "total": 21500
+        }
+      ],
+      "payment": {
+        "paidAt": "2026-12-13T12:10:55.885376Z",
+        "method": "cash",
+        "discount": 0,
+        "tendered": 40000,
+        "total": 37500
+      }
+    },
+    {
+      "id": "68dc4d95-3c66-43a7-b7d8-22c2d082da8c",
+      "number": 1043,
+      "time": "2026-12-13T12:04:55.885376Z",
+      "customer": "Ate Grace",
+      "cashier": "",
+      "status": "ready",
+      "lines": [
+        {
+          "itemId": "americano",
+          "name": "Americano",
+          "basePrice": 11000,
+          "size": {
+            "id": "cup12",
+            "label": "Regular",
+            "ounces": 12.0,
+            "extra": 0
+          },
+          "sweetness": 100,
+          "addOns": [],
+          "quantity": 1,
+          "total": 11000
+        },
+        {
+          "itemId": "ensaymada",
+          "name": "Ensaymada",
+          "basePrice": 7500,
+          "size": null,
+          "sweetness": 100,
+          "addOns": [],
+          "quantity": 2,
+          "total": 15000
+        }
+      ],
+      "payment": null
+    },
+    {
+      "id": "1dd100b1-1a8d-4acf-b8b1-c708b30748f7",
+      "number": 1042,
+      "time": "2026-12-13T11:42:55.885376Z",
+      "customer": "",
+      "cashier": "",
+      "status": "done",
+      "lines": [
+        {
+          "itemId": "iube",
+          "name": "Iced Ube Latte",
+          "basePrice": 17500,
+          "size": {
+            "id": "cup16",
+            "label": "Large",
+            "ounces": 16.0,
+            "extra": 2500
+          },
+          "sweetness": 100,
+          "addOns": [],
+          "quantity": 1,
+          "total": 20000
+        }
+      ],
+      "payment": {
+        "paidAt": "2026-12-13T11:42:55.885376Z",
+        "method": "gcash",
+        "discount": 0,
+        "tendered": 20000,
+        "total": 20000
+      }
+    },
+    {
+      "id": "271944e4-72bd-4560-b8a4-da0fddb8547b",
+      "number": 1041,
+      "time": "2026-12-13T11:21:55.885376Z",
+      "customer": "Liza",
+      "cashier": "",
+      "status": "done",
+      "lines": [
+        {
+          "itemId": "latte",
+          "name": "Cafe Latte",
+          "basePrice": 14000,
+          "size": {
+            "id": "cup12",
+            "label": "Regular",
+            "ounces": 12.0,
+            "extra": 0
+          },
+          "sweetness": 100,
+          "addOns": [],
+          "quantity": 2,
+          "total": 28000
+        },
+        {
+          "itemId": "croissant",
+          "name": "Butter Croissant",
+          "basePrice": 9500,
+          "size": null,
+          "sweetness": 100,
+          "addOns": [],
+          "quantity": 1,
+          "total": 9500
+        }
+      ],
+      "payment": {
+        "paidAt": "2026-12-13T11:21:55.885376Z",
+        "method": "cash",
+        "discount": 0,
+        "tendered": 50000,
+        "total": 37500
+      }
+    }
+  ],
+  "cashMoves": [
+    {
+      "id": "e1354cc9-19e5-4947-8702-cfb9a3e40f34",
+      "kind": "sale",
+      "label": "Order #1044",
+      "amount": 37500,
+      "time": "2026-12-13T12:10:55.885376Z"
+    },
+    {
+      "id": "9a3d808b-d61a-4556-b114-89954af7e204",
+      "kind": "expense",
+      "label": "Bought ice",
+      "amount": -15000,
+      "time": "2026-12-13T11:49:55.885376Z"
+    },
+    {
+      "id": "271944e4-72bd-4560-b8a4-da0fddb8547b",
+      "kind": "sale",
+      "label": "Order #1041",
+      "amount": 37500,
+      "time": "2026-12-13T11:21:55.885376Z"
+    },
+    {
+      "id": "60a5c074-d435-4bc7-a852-1d445a6169af",
+      "kind": "opening",
+      "label": "Opening cash",
+      "amount": 200000,
+      "time": "2026-12-13T09:03:55.885376Z"
+    }
+  ],
+  "expenses": [
+    {
+      "id": "9a3d808b-d61a-4556-b114-89954af7e204",
+      "category": "ingredients",
+      "label": "Bought ice",
+      "amount": 15000,
+      "time": "2026-12-13T11:49:55.885376Z",
+      "fromVault": true
+    },
+    {
+      "id": "24df7c9e-c8a3-4a63-929c-50932a3283fe",
+      "category": "ingredients",
+      "label": "Beans, milk and supplies",
+      "amount": 1566500,
+      "time": "2026-12-10T01:00:00.000Z",
+      "fromVault": false
+    },
+    {
+      "id": "408dddf9-b0b8-459a-b5ab-b202d862bc80",
+      "category": "utilities",
+      "label": "Electricity, water and internet",
+      "amount": 1089100,
+      "time": "2026-12-08T01:00:00.000Z",
+      "fromVault": false
+    },
+    {
+      "id": "bffc8a59-890c-4290-9897-3d48980f23cf",
+      "category": "ingredients",
+      "label": "Beans, milk and supplies",
+      "amount": 1385200,
+      "time": "2026-12-07T01:00:00.000Z",
+      "fromVault": false
+    },
+    {
+      "id": "7dd7c8cf-4aff-425d-bf9e-fe42a99ce37a",
+      "category": "ingredients",
+      "label": "Beans, milk and supplies",
+      "amount": 1442800,
+      "time": "2026-12-03T01:00:00.000Z",
+      "fromVault": false
+    },
+    {
+      "id": "18cadff6-ae46-45bb-9543-27bb80429f54",
+      "category": "rent",
+      "label": "Monthly rent",
+      "amount": 2800000,
+      "time": "2026-12-01T01:00:00.000Z",
+      "fromVault": false
+    }
+  ],
+  "dailySales": [
+    {
+      "date": "2026-12-12",
+      "items": {
+        "americano": 77000,
+        "latte": 126000,
+        "cappuccino": 40500,
+        "spanish": 135000,
+        "macchiato": 49500,
+        "mocha": 64000,
+        "iamericano": 48000,
+        "ispanish": 288000,
+        "iube": 227500,
+        "icaramel": 153000,
+        "matcha": 68000,
+        "strawberry": 60000,
+        "hotchoco": 39000,
+        "ensaymada": 37500,
+        "croissant": 66500,
+        "cookie": 19500,
+        "banana": 24000
+      }
+    },
+    {
+      "date": "2026-12-11",
+      "items": {
+        "americano": 55000,
+        "latte": 210000,
+        "cappuccino": 40500,
+        "spanish": 120000,
+        "macchiato": 66000,
+        "mocha": 80000,
+        "iamericano": 60000,
+        "ispanish": 192000,
+        "iube": 140000,
+        "icaramel": 153000,
+        "matcha": 85000,
+        "strawberry": 60000,
+        "hotchoco": 65000,
+        "ensaymada": 37500,
+        "croissant": 66500,
+        "cookie": 32500,
+        "banana": 24000
+      }
+    },
+    {
+      "date": "2026-12-10",
+      "items": {
+        "americano": 55000,
+        "latte": 126000,
+        "cappuccino": 40500,
+        "spanish": 75000,
+        "macchiato": 49500,
+        "mocha": 48000,
+        "iamericano": 36000,
+        "ispanish": 128000,
+        "iube": 175000,
+        "icaramel": 136000,
+        "matcha": 34000,
+        "strawberry": 45000,
+        "hotchoco": 52000,
+        "ensaymada": 22500,
+        "croissant": 47500,
+        "cookie": 19500,
+        "banana": 24000
+      }
+    }
+  ],
+  "settings": {
+    "payLater": true,
+    "methods": [
+      "gcash",
+      "card"
+    ],
+    "discountOn": true,
+    "discountPercent": 20,
+    "receipt": {
+      "shopName": "LOVE & GRACE CAFE",
+      "address": "Rainbow New Life Church",
+      "footer": "Salamat po! Balik kayo.",
+      "paperMm": 58,
+      "autoPrint": true,
+      "openDrawer": true
+    }
+  },
+  "staff": [
+    {
+      "id": "owner",
+      "name": "Mabot",
+      "role": "owner",
+      "salt": "owner",
+      "pinHash": "hwwmba3/8WCmcGn6kT3m3JFr8Y5XeF2PArIfxAIzsUI=",
+      "recoveryHash": null
+    },
+    {
+      "id": "cashier",
+      "name": "Marvin",
+      "role": "cashier",
+      "salt": "cashier",
+      "pinHash": "I8fGulkoRpM6dLAhk4S8E7P6CIll0fO0//sAlJq2VuE=",
+      "recoveryHash": null
+    }
+  ],
+  "lastOrderNumber": 1044
+}
