@@ -54,6 +54,7 @@ On Android, `LocalDb.saveCopy` also puts a JSON copy in `Documents/Love and Grac
 - Change saved data through a `CafeStore` method, which must also `_send` the change. Without the `_send` it looks right on screen and is gone after a restart.
 - A new kind of change or field touches all of: the store, `shop_data.dart`, `local_db.dart`, `docs/api.md` and the tests.
 - Tablets hold real records. New JSON fields need a default when missing, so old databases and backup files still open. A change to the SQLite tables needs a higher `version` and an `onUpgrade`.
+- `test/many_days_test.dart` does days of random work and checks that the screen, the saved records and the money agree. A new kind of change belongs in its `work()` too.
 - Menu items are never deleted, only marked `removed`, because past sales name them. Order lines keep their own `name`, `isDrink`, prices and size, so editing the menu never changes an old order: show `l.name`, not `l.item.name`.
 - Orders are never deleted either. `voidOrder` keeps the order but takes it out of the sales, and out of the vault when cash goes back. Only with an owner's PIN (`ownerWith`), also when a cashier is logged in. In lists use `isOpen`, `isSale` and `isUnpaid`, which leave voided orders out.
 - A sale of an earlier day that is not served yet is in both `orders` and `pastSales`. Count sales only through `salesBetween` and `topSellers`.

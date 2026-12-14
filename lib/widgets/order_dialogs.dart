@@ -299,6 +299,8 @@ class _PastOrdersState extends State<_PastOrders> {
       found = await Cafe.of(context).ordersOn(day);
     } on ApiException catch (e) {
       problem = e.message;
+    } catch (_) {
+      problem = 'The orders of this day could not be opened.';
     }
     // Another day may have been chosen while this one was loading.
     if (!mounted || _day != day) return;

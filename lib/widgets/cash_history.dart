@@ -32,19 +32,29 @@ class _CashHistoryState extends State<_CashHistory> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_shown == null && !_loading) _load();
+    if (_shown == null && _problem == null && !_loading) _load();
   }
 
   Future<void> _load() async {
-    _loading = true;
-    _problem = null;
+    setState(() {
+      _loading = true;
+      _problem = null;
+    });
+    List<CashDay>? found;
+    String? problem;
     try {
-      _shown = await Cafe.of(context).cashHistory(_days);
+      found = await Cafe.of(context).cashHistory(_days);
     } on ApiException catch (e) {
-      _problem = e.message;
+      problem = e.message;
+    } catch (_) {
+      problem = 'The cash history could not be opened.';
     }
-    _loading = false;
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _shown = found ?? _shown;
+      _problem = problem;
+    });
   }
 
   Widget _result(CashDay d, bool today) => d.counted == null
@@ -180,7 +190,7 @@ class _CashHistoryState extends State<_CashHistory> {
                           children: [
                             Text(_problem!, textAlign: TextAlign.center, style: T.body),
                             const SizedBox(height: 12),
-                            OutlinedButton(onPressed: () => setState(_load), child: const Text('Try again')),
+                            OutlinedButton(onPressed: _load, child: const Text('Try again')),
                           ],
                         ),
                       )
@@ -218,7 +228,7 @@ class _CashHistoryState extends State<_CashHistory> {
                                               ? null
                                               : () {
                                                   _days += _more;
-                                                  setState(_load);
+                                                  _load();
                                                 },
                                           child: const Text('Show older'),
                                         ),

@@ -140,7 +140,7 @@ Keep the hashes as sent; the PIN itself never leaves the tablet.
 
 **Order**: `id`, `number`, `time`, `customer` (may be empty), `cashier` (name), `status`
 (`preparing`, `ready`, `done`), `payment` (`null` until paid), `void` (`null` unless
-voided), `lines`.
+voided), `stockUsed` (what it took from stock when it was placed; may be missing), `lines`.
 Each line: `itemId`, `name`, `basePrice`, `size` (a copy of the cup size, `null` for
 pastry), `sweetness` (percent), `addOns` (copies), `quantity`, `total`.
 Keep the copies as sent; later price changes must not change old orders.

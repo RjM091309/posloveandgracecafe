@@ -103,6 +103,20 @@ class CafeStore extends ChangeNotifier {
     );
   }
 
+  /// The newest record that is later than now, if any: then the date of the
+  /// tablet is wrong, or was, and sales count on the wrong day.
+  DateTime? get recordAhead {
+    var last = clock().add(const Duration(hours: 1));
+    final limit = last;
+    for (final o in orders) {
+      if (o.time.isAfter(last)) last = o.time;
+    }
+    for (final m in cashMoves) {
+      if (m.time.isAfter(last)) last = m.time;
+    }
+    return last == limit ? null : last;
+  }
+
   /// Changes that are not saved and may be lost when the app closes. Zero while
   /// things are still going through normally.
   int get unsaved => outbox == null ? 0 : outbox!.refused.length + (outbox!.error == null ? 0 : outbox!.waiting.length);
@@ -529,12 +543,12 @@ class CafeStore extends ChangeNotifier {
       customer: (customer ?? this.customer).trim(),
       cashier: _user,
     );
-    final used = order.needs;
+    final used = order.taken = order.needs;
     used.forEach(_useStock);
     orders.insert(0, order);
     cart.clear();
     this.customer = '';
-    _send('POST', '/orders', {...orderToJson(order), 'stockUsed': used}, 'Order #${order.number}', onReply: (reply) {
+    _send('POST', '/orders', orderToJson(order), 'Order #${order.number}', onReply: (reply) {
       if (reply['number'] case final int number when number != order.number) _renumber(order, number);
     });
     notifyListeners();
@@ -586,7 +600,10 @@ class CafeStore extends ChangeNotifier {
     final past = o.isPaid ? pastSales[_dayOf(o.paidAt!)] : null;
     if (past != null) o.sold.forEach((id, amount) => past[id] = (past[id] ?? 0) - amount);
     final v = o.voided = OrderVoid(time: DateTime.now(), by: by.name, reason: reason, refund: refund);
-    final back = putBack ? o.needs : const <String, double>{};
+    // One found in Past orders stays here too, so it cannot be refunded again
+    // when this is not saved yet.
+    if (orders.every((x) => x.id != o.id)) orders.add(o);
+    final back = putBack ? o.taken ?? o.needs : const <String, double>{};
     back.forEach((id, n) => _useStock(id, -n));
     if (refund != 0) {
       cashMoves.insert(

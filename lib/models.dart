@@ -383,6 +383,10 @@ class Order {
   /// Null unless the order was cancelled.
   OrderVoid? voided;
 
+  /// What it took from stock when it was placed, by ingredient id. The recipe
+  /// may change after. Null in records from before this was kept.
+  Map<String, double>? taken;
+
   bool get isPaid => paidAt != null;
   bool get isVoid => voided != null;
 

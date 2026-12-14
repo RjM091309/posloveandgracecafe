@@ -626,6 +626,24 @@ class _AddOns extends StatelessWidget {
 class _Data extends StatelessWidget {
   const _Data();
 
+  /// Goes back to what is saved. Asked first when that throws changes away.
+  Future<void> _reload(BuildContext context, CafeStore store) async {
+    // This screen is gone while the shop loads again.
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final lost = store.outbox!.refused.length;
+    if (lost > 0) {
+      final sure = await confirm(
+        context,
+        title: 'Discard $lost ${lost == 1 ? 'change' : 'changes'}?',
+        text: 'What could not be saved is lost. The app goes back to what is saved.',
+        action: 'Discard',
+      );
+      if (!sure) return;
+    }
+    await store.reload();
+    toastOn(overlay, store.loadError ?? 'Reloaded what is saved', bad: store.loadError != null);
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
@@ -699,12 +717,12 @@ class _Data extends StatelessWidget {
             if (api is CafeApi || refused.isNotEmpty)
               OutlinedButton(
                 // Reloading drops what is on the tablet, so saving comes first.
-                onPressed: waiting > 0 || store.cart.isNotEmpty ? null : store.reload,
+                onPressed: waiting > 0 || store.cart.isNotEmpty ? null : () => _reload(context, store),
                 child: Text(refused.isEmpty ? 'Reload from server' : 'Discard these and reload'),
               ),
           ],
         ),
-        if (api is CafeApi && store.cart.isNotEmpty)
+        if ((api is CafeApi || refused.isNotEmpty) && store.cart.isNotEmpty)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text('Finish or clear the current order before reloading.', style: T.small),
@@ -841,23 +859,27 @@ class _BackupState extends State<_Backup> {
   bool _busy = false;
 
   Future<void> _run(Future<String?> Function() work) async {
+    // Restoring closes this screen while the shop loads again.
+    final overlay = Overlay.of(context, rootOverlay: true);
     setState(() => _busy = true);
     String? message;
+    var bad = true;
     try {
       message = await work();
+      bad = false;
     } on ApiException catch (e) {
       message = e.message;
     } catch (_) {
       message = 'The file could not be opened or saved.';
     }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (message != null) toast(context, message);
+    if (mounted) setState(() => _busy = false);
+    if (message != null) toastOn(overlay, message, bad: bad);
   }
 
   Future<String?> _copyNow() async {
     await widget.db.saveCopy();
-    return widget.db.copy.value.problem ?? 'Copy saved on the tablet';
+    if (widget.db.copy.value.problem case final problem?) throw ApiException(problem);
+    return 'Copy saved on the tablet';
   }
 
   Future<String?> _save() async {
@@ -903,6 +925,7 @@ class _BackupState extends State<_Backup> {
     if (sure != true) return null;
     await widget.db.restore(text);
     await store.reload();
+    if (store.loadError case final problem?) throw ApiException(problem);
     return 'Backup restored';
   }
 
@@ -966,6 +989,11 @@ class _BackupState extends State<_Backup> {
             ),
           ],
         ),
+        if (Cafe.of(context).cart.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Finish or clear the current order before restoring.', style: T.small),
+          ),
       ],
     );
   }

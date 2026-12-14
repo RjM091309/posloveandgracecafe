@@ -50,7 +50,14 @@ class GcashQr extends StatelessWidget {
             onTap: () => Navigator.pop(context),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Image.memory(png, fit: BoxFit.contain, gaplessPlayback: true),
+              // As big as the screen allows, also when the picture is small.
+              child: Image.memory(
+                png,
+                width: MediaQuery.sizeOf(context).width,
+                height: MediaQuery.sizeOf(context).height,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              ),
             ),
           ),
         ),

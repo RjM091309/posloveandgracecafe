@@ -66,6 +66,16 @@ class LocalDb implements ShopApi {
 
   Future<Database>? _opening;
 
+  /// Opens it once. After a failure the next call tries again.
+  Future<Database> _db() async {
+    try {
+      return await (_opening ??= _open());
+    } catch (_) {
+      _opening = null;
+      rethrow;
+    }
+  }
+
   Future<Database> _open() async => _factory.openDatabase(
     file = path ?? p.join(await _factory.getDatabasesPath(), 'cafe.db'),
     options: OpenDatabaseOptions(
@@ -91,7 +101,7 @@ class LocalDb implements ShopApi {
 
   Future<T> _guard<T>(Future<T> Function(Database db) work) async {
     try {
-      return await work(await (_opening ??= _open()));
+      return await work(await _db());
     } on DatabaseException catch (e) {
       throw ApiException('The tablet could not save or read its records. $e', temporary: true);
     }
@@ -263,6 +273,10 @@ class LocalDb implements ShopApi {
     } on ApiException catch (e) {
       _changed = true;
       copy.value = (time: copy.value.time, path: copy.value.path, problem: e.message);
+    } catch (e) {
+      // Not foreseen, but the owner still has to know there is no copy.
+      _changed = true;
+      copy.value = (time: copy.value.time, path: copy.value.path, problem: 'The copy could not be saved. $e');
     } finally {
       _copying = false;
     }
@@ -285,7 +299,7 @@ class LocalDb implements ShopApi {
     switch ((c.method, first, rest)) {
       case ('POST', 'orders', []):
         if (await _get(t, 'orders', body['id'] as String) != null) return {};
-        await _put(t, 'orders', {...body}..remove('stockUsed'));
+        await _put(t, 'orders', body);
         for (final e in (body['stockUsed'] as Map).entries) {
           await _addStock(t, e.key as String, -(e.value as num));
         }
@@ -349,7 +363,8 @@ class LocalDb implements ShopApi {
     await _put(t, 'ingredients', {
       ...i,
       'stock': stock,
-      'full': stock > (i['full'] as num) ? stock : i['full'],
+      // Only a delivery changes what counts as full, as in CafeStore.restock.
+      'full': unitCost != null && stock > (i['full'] as num) ? stock : i['full'],
       'unitCost': unitCost ?? i['unitCost'],
     });
   }

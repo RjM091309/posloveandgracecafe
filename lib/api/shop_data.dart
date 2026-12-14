@@ -137,10 +137,11 @@ Ingredient ingredientFromJson(Json j) => Ingredient(
   j['id'] as String,
   j['name'] as String,
   j['unit'] as String,
-  stock: _double(j['stock']),
-  full: _double(j['full']),
-  low: _double(j['low']),
-  unitCost: _double(j['unitCost']),
+  // One missing number must not keep the whole shop closed.
+  stock: _double(j['stock'] ?? 0),
+  full: _double(j['full'] ?? 1),
+  low: _double(j['low'] ?? 0),
+  unitCost: _double(j['unitCost'] ?? 0),
   color: Color(0xFF000000 | int.parse((j['color'] as String).replaceFirst('#', ''), radix: 16)),
   layer: Layer.values.byName(j['layer'] as String? ?? 'none'),
   volume: _double(j['volume'] ?? 1),
@@ -230,6 +231,7 @@ Json orderToJson(Order o) => {
   ],
   'payment': o.isPaid ? paymentToJson(o) : null,
   'void': o.isVoid ? voidToJson(o.voided!) : null,
+  'stockUsed': ?o.taken,
 };
 
 Json voidToJson(OrderVoid v) => {'time': _utc(v.time), 'by': v.by, 'reason': v.reason, 'refund': v.refund};
@@ -277,6 +279,9 @@ Order orderFromJson(Json j, Map<String, MenuItem> items) {
       ..method = PayMethod.values.byName(p['method'] as String)
       ..discount = _int(p['discount'])
       ..tendered = _int(p['tendered']);
+  }
+  if (j['stockUsed'] case final Map used) {
+    order.taken = {for (final e in used.entries) e.key as String: _double(e.value)};
   }
   if (j['void'] case final Json v) {
     order.voided = OrderVoid(

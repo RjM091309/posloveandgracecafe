@@ -149,8 +149,15 @@ class Outbox {
   Timer? _retry;
 
   void add(Change c) {
-    // A newer edit replaces a refused one, so trying again cannot undo it.
-    if (c.method == 'PUT') refused.removeWhere((r) => r.$1.method == 'PUT' && r.$1.path == c.path);
+    // A newer edit or removal replaces a refused one, so trying again cannot
+    // undo it. What only the refused edit said, such as counted stock, stays.
+    bool replaced((Change, String) r) =>
+        r.$1.path == c.path &&
+        const ['PUT', 'DELETE'].contains(c.method) &&
+        const ['PUT', 'DELETE'].contains(r.$1.method);
+    final before = {for (final r in refused.where(replaced)) ...?r.$1.body};
+    if (c.method == 'PUT' && before.isNotEmpty) c = Change('PUT', c.path, {...before, ...?c.body}, c.label);
+    refused.removeWhere(replaced);
     final last = waiting.lastOrNull;
     final lastIsOnItsWay = _busy && waiting.length == 1;
     if (last != null && !lastIsOnItsWay && c.method == 'PUT' && last.method == 'PUT' && last.path == c.path) {
@@ -179,10 +186,11 @@ class Outbox {
       try {
         final reply = await _send(c);
         if (_closed) return;
+        // Before it leaves the list: when this fails, only this one is set aside.
+        c.onReply?.call(reply);
         waiting.removeAt(0);
         error = null;
         _tries = 0;
-        c.onReply?.call(reply);
       } on ApiException catch (e) {
         if (_closed) return;
         if (e.temporary) {
@@ -194,6 +202,9 @@ class Outbox {
           if (_tries < 4) _tries++;
           break;
         }
+        // It was refused, but it did arrive.
+        error = null;
+        _tries = 0;
         waiting.removeAt(0);
         refused.add((c, e.message));
       } catch (e) {

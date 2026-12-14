@@ -82,49 +82,53 @@ class _SalesExpenseChartState extends State<SalesExpenseChart> {
     final ticks = math.max(1, (most / step).ceil());
     final top = ticks * step * 100;
 
-    return LayoutBuilder(
-      builder: (context, box) {
-        final slot = (box.maxWidth - _axis) / buckets.length;
-        final bar = (slot * .3).clamp(4.0, 24.0);
-        final active = _active;
-        return SizedBox(
-          height: _plot + _labels + 10,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (var i = 0; i <= ticks; i++)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 2 + _plot * (1 - i / ticks),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: _axis - 8,
-                        child: Text(
-                          _tick(i * step),
-                          textAlign: TextAlign.right,
-                          style: T.small.copyWith(height: 1.2, fontSize: 12, fontFeatures: tabular),
+    // The room for the labels is fixed, so very large text stays a little smaller.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final slot = (box.maxWidth - _axis) / buckets.length;
+          final bar = (slot * .3).clamp(4.0, 24.0);
+          final active = _active;
+          return SizedBox(
+            height: _plot + _labels + 10,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i <= ticks; i++)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 2 + _plot * (1 - i / ticks),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: _axis - 8,
+                          child: Text(
+                            _tick(i * step),
+                            textAlign: TextAlign.right,
+                            style: T.small.copyWith(height: 1.2, fontSize: 12, fontFeatures: tabular),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: Container(height: 1, color: i == 0 ? const Color(0xFFB5B1A6) : C.line)),
-                    ],
+                        const SizedBox(width: 8),
+                        Expanded(child: Container(height: 1, color: i == 0 ? const Color(0xFFB5B1A6) : C.line)),
+                      ],
+                    ),
                   ),
-                ),
-              for (final (i, b) in buckets.indexed)
-                Positioned(left: _axis + slot * i, width: slot, top: 9, bottom: 0, child: _group(i, b, bar, top)),
-              if (active != null && active < buckets.length)
-                Positioned(
-                  left: _tipLeft(_axis + slot * (active + .5), bar, box.maxWidth),
-                  top: 8,
-                  width: _tip,
-                  child: IgnorePointer(child: _Tooltip(buckets[active])),
-                ),
-            ],
-          ),
-        );
-      },
+                for (final (i, b) in buckets.indexed)
+                  Positioned(left: _axis + slot * i, width: slot, top: 9, bottom: 0, child: _group(i, b, bar, top)),
+                if (active != null && active < buckets.length)
+                  Positioned(
+                    left: _tipLeft(_axis + slot * (active + .5), bar, box.maxWidth),
+                    top: 8,
+                    width: _tip,
+                    child: IgnorePointer(child: _Tooltip(buckets[active])),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 

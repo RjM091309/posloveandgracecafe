@@ -400,6 +400,14 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
                     style: T.small,
                   ),
                 ),
+              if (_old.category == ExpenseCategory.ingredients)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'The stock and the cost per unit stay as they are. Correct those in Stock.',
+                    style: T.small,
+                  ),
+                ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(

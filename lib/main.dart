@@ -123,6 +123,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _fullScreen();
     _checkLock();
     _checkDay();
+    // The date may have been corrected in Android's settings.
+    setState(() {});
   }
 
   /// Menus, Analytics and Settings.
@@ -144,8 +146,20 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// Tabs are built the first time they are opened.
   final _opened = <int>{};
 
+  /// Someone has read the warning about the date.
+  bool _dateSeen = false;
+
+  /// Going back from here would close the app, and the current order with it.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (gone, _) {
+      if (!gone) toast(context, 'Use the Home button to leave the app');
+    },
+    child: _screen(context),
+  );
+
+  Widget _screen(BuildContext context) {
     final store = Cafe.of(context);
     if (store.api != null && (store.loading || !store.ready)) return const _Connecting();
     if (store.user == null) return const LoginScreen();
@@ -220,11 +234,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       ],
     );
 
+    final ahead = store.recordAhead;
     final body = OpenTab(
       open: (tab) => setState(() => _tab = tab),
       child: Column(
         children: [
           if (store.unsaved > 0) _NotSaved(store),
+          if (ahead != null && !_dateSeen)
+            _Strip(
+              'Check the date of this tablet. It says ${_moment(store.clock())}, but there are records from ${_moment(ahead)}.',
+              action: 'Hide',
+              onAction: () => setState(() => _dateSeen = true),
+            ),
           Expanded(child: stack),
         ],
       ),
@@ -277,8 +298,40 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 }
 
-/// On every screen and for everyone, since a sale that is not saved is lost when
-/// the app closes.
+String _moment(DateTime t) => '${shortDate(t)}, ${t.year}, ${clock(t)}';
+
+/// A problem that matters on every screen and to everyone.
+class _Strip extends StatelessWidget {
+  const _Strip(this.text, {required this.action, required this.onAction});
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      color: C.red,
+      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(text, style: T.strong.copyWith(color: Colors.white)),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: Colors.white),
+            onPressed: onAction,
+            child: Text(action),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A sale that is not saved is lost when the app closes.
 class _NotSaved extends StatelessWidget {
   const _NotSaved(this.store);
   final CafeStore store;
@@ -287,30 +340,11 @@ class _NotSaved extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = store.unsaved;
     final waits = store.api is CafeApi && store.outbox!.refused.isEmpty;
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        color: C.red,
-        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-        child: Row(
-          children: [
-            const Icon(Icons.error_outline, color: Colors.white),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '$n ${n == 1 ? 'change is' : 'changes are'} not saved. Do not close the app. '
-                '${waits ? 'Check the Wi-Fi.' : 'Tell the owner.'}',
-                style: T.strong.copyWith(color: Colors.white),
-              ),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: Colors.white),
-              onPressed: store.outbox!.retry,
-              child: const Text('Try again'),
-            ),
-          ],
-        ),
-      ),
+    return _Strip(
+      '$n ${n == 1 ? 'change is' : 'changes are'} not saved. Do not close the app. '
+      '${waits ? 'Check the Wi-Fi.' : 'Tell the owner.'}',
+      action: 'Try again',
+      onAction: store.outbox!.retry,
     );
   }
 }
