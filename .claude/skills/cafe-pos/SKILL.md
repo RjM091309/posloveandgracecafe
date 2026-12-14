@@ -69,7 +69,8 @@ On Android, `LocalDb.saveCopy` also puts a JSON copy in `Documents/Love and Grac
 - Drinks and pastries are drawn in `lib/widgets/cup.dart` from the recipe and the ingredient color; there are no picture files. The one picture is the shop's GCash QR (`lib/widgets/gcash_qr.dart`), kept as a record of kind `files`; keep it under 1 MB, since Android cannot read a bigger row.
 - Menus, Analytics and Settings are for owners only (`_ownerTabs` in `lib/main.dart`). `_tabs` is indexed by position there, in the badges and in `?tab=`.
 - Every add, edit, remove or recorded amount ends with a `toast()` that names it; use `bad: true` when it failed. Ask first before removing something (`confirmRemove`).
-- Every screen must fit from 360x640 to 1366x768, upright and sideways. `test/widget_test.dart` checks this.
+- Every screen must fit from 320x568 to 1920x1080, upright and sideways, and with text up to 1.6x larger. `test/widget_test.dart` checks this.
+- Tabs are at the side when the screen is 700 wide or a phone is held sideways, else at the bottom. On an upright phone, owners find Menus, Analytics and Settings and Log out under More (`_barTabs` in `lib/main.dart`). Tests open tabs with `openTab` from `test/open_tab.dart`.
 
 ## Printing
 

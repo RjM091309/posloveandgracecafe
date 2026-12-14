@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'widget_test.dart' show start;
+import 'open_tab.dart';
 
 /// A tablet that cannot save, or cannot read its records.
 class _Broken implements ShopApi {
@@ -198,11 +199,11 @@ void main() {
       ..unitCost = 35000 / 1500
       ..stock = 2400.128;
     s.clearCart();
-    await tap(tester, find.text('Menus').last);
+    await openTab(tester, 'Menus');
     await tap(tester, find.byIcon(Icons.edit_outlined).first);
     await tap(tester, find.text('Save'));
     expect(item.price, 9925);
-    await tap(tester, find.text('Stock').last);
+    await openTab(tester, 'Stock');
     await tap(tester, find.byTooltip('Edit ${beans.name}').first);
     await tap(tester, find.text('Save'));
     expect((beans.unitCost, beans.stock), (35000 / 1500, 2400.128));
@@ -218,7 +219,7 @@ void main() {
     testWidgets('an empty vault can be counted at $size', (tester) async {
       final s = await start(tester, size);
       final cash = s.cashExpected;
-      await tap(tester, find.text('Vault').last);
+      await openTab(tester, 'Vault');
       await tap(tester, find.text('The vault is empty'));
       expect(find.textContaining('short by ${peso(cash)}'), findsOneWidget);
       await tap(tester, find.text('Yes, it is empty'));
@@ -267,7 +268,7 @@ void main() {
 
   testWidgets('the owner chooses when the tablet locks', (tester) async {
     final s = await start(tester, const Size(360, 640));
-    await tap(tester, find.text('Settings').last);
+    await openTab(tester, 'Settings');
     await tap(tester, find.text('Staff'));
     await tap(tester, find.text('30 min'));
     expect(s.settings.lockMinutes, 30);
@@ -299,7 +300,7 @@ void main() {
 
   testWidgets('the QR picture can be changed and removed in Settings', (tester) async {
     final s = await start(tester, const Size(360, 640));
-    await tap(tester, find.text('Settings').last);
+    await openTab(tester, 'Settings');
     await tap(tester, find.text('Payment'));
     expect(find.text('Add picture'), findsOneWidget);
     s.setGcashQr((await tester.runAsync(() => picture(300, 400)))!);

@@ -101,15 +101,22 @@ class _OrderScreenState extends State<OrderScreen> {
     final menu = ScreenFrame(
       title: 'New order',
       actions: [
-        SizedBox(
-          width: MediaQuery.sizeOf(context).width < 700 ? double.infinity : 240,
-          child: TextField(
-            onChanged: (v) => setState(() => _search = v),
-            decoration: const InputDecoration(
-              hintText: 'Search menu',
-              prefixIcon: Icon(Icons.search, size: 20),
-              fillColor: C.surface,
-              isDense: true,
+        if (noStock > 0)
+          _NoStock(
+            noStock == 1 ? '${store.withoutStock.single.name} has no stock' : '$noStock ingredients have no stock',
+          ),
+        // Beside the title when there is room for both, as on a phone held sideways.
+        LayoutBuilder(
+          builder: (context, box) => SizedBox(
+            width: box.maxWidth < 440 ? box.maxWidth : 240,
+            child: TextField(
+              onChanged: (v) => setState(() => _search = v),
+              decoration: const InputDecoration(
+                hintText: 'Search menu',
+                prefixIcon: Icon(Icons.search, size: 20),
+                fillColor: C.surface,
+                isDense: true,
+              ),
             ),
           ),
         ),
@@ -117,20 +124,12 @@ class _OrderScreenState extends State<OrderScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // A phone has room for one warning; Vault still offers to start the day.
-          if (!store.dayStarted && (noStock == 0 || MediaQuery.sizeOf(context).height >= 700))
+          if (!store.dayStarted)
             Warning(
               'The day has not started',
               'Start it before taking orders.',
               action: 'Start day',
               onAction: () => startDay(context),
-            ),
-          if (noStock > 0)
-            Warning(
-              noStock == 1 ? '${store.withoutStock.single.name} has no stock' : '$noStock ingredients have no stock',
-              'Gray items cannot be sold until it is added.',
-              action: 'Go to Stock',
-              onAction: () => OpenTab.stock(context),
             ),
           ChoiceRow<Category?>(
             options: [(null, 'All'), for (final c in Category.values) (c, c.label)],
@@ -144,8 +143,8 @@ class _OrderScreenState extends State<OrderScreen> {
                 : GridView.builder(
                     padding: const EdgeInsets.only(bottom: 16),
                     gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 240,
-                      mainAxisExtent: 206,
+                      maxCrossAxisExtent: 180,
+                      mainAxisExtent: 172,
                       mainAxisSpacing: 12,
                       crossAxisSpacing: 12,
                     ),
@@ -159,6 +158,40 @@ class _OrderScreenState extends State<OrderScreen> {
 
     return LayoutBuilder(
       builder: (context, box) {
+        // A tablet held upright: the menu on top, the order under it.
+        if (box.maxWidth >= 600 && box.maxHeight > box.maxWidth) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: menu),
+              // Small while empty, so the menu has the room; grows with the first item.
+              Builder(
+                builder: (context) {
+                  final full = (box.maxHeight * .36).clamp(300.0, 440.0);
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOut,
+                    height: store.cart.isEmpty ? 72 : full,
+                    child: Material(
+                      color: C.surface,
+                      shape: const Border(top: BorderSide(color: C.line)),
+                      clipBehavior: Clip.hardEdge,
+                      // Laid out at its full height while the bar grows.
+                      child: store.cart.isEmpty
+                          ? const _EmptyOrder()
+                          : OverflowBox(
+                              alignment: Alignment.topCenter,
+                              minHeight: full,
+                              maxHeight: full,
+                              child: const CartView(),
+                            ),
+                    ),
+                  );
+                },
+              ),
+            ],
+          );
+        }
         if (box.maxWidth >= 660) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -199,6 +232,64 @@ class _OrderScreenState extends State<OrderScreen> {
       },
     );
   }
+}
+
+/// Says that some ingredients ran out, small enough to sit beside the title.
+/// Tapping it opens Stock.
+class _NoStock extends StatelessWidget {
+  const _NoStock(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Gray items cannot be sold until it is added',
+    child: Material(
+      color: C.redSoft,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: C.red.withValues(alpha: .35)),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => OpenTab.stock(context),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 20, color: C.red),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(text, style: T.strong.copyWith(color: C.red)),
+                ),
+                const Icon(Icons.chevron_right, size: 20, color: C.red),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The order bar of an upright tablet before anything is added.
+class _EmptyOrder extends StatelessWidget {
+  const _EmptyOrder();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Row(
+      children: [
+        const Icon(Icons.receipt_long_outlined, color: C.muted),
+        const SizedBox(width: 12),
+        const Expanded(child: Text('No items yet. Tap a drink or pastry to add it.', style: T.small)),
+        Text('Total ${peso(0)}', style: T.money),
+      ],
+    ),
+  );
 }
 
 class _MenuTile extends StatelessWidget {
@@ -249,7 +340,10 @@ class _MenuTile extends StatelessWidget {
                     Expanded(
                       child: Text(peso(line.unitPrice), style: T.money.copyWith(color: C.muted)),
                     ),
-                    if (left <= 10) Tag.warn('$left left'),
+                    if (left <= 10)
+                      Flexible(
+                        child: FittedBox(fit: BoxFit.scaleDown, child: Tag.warn('$left left')),
+                      ),
                   ],
                 ],
               ),
@@ -433,7 +527,10 @@ class CartView extends StatelessWidget {
   Future<void> _payLater(BuildContext context) async {
     final store = Cafe.of(context);
     final navigator = Navigator.of(context);
-    final customer = await showDialog<String>(context: context, builder: (_) => PayLaterDialog(name: store.customer));
+    final customer = await showDialog<String>(
+      context: context,
+      builder: (_) => PayLaterDialog(name: store.customer),
+    );
     if (customer == null || store.cart.isEmpty || !context.mounted) return;
     store.placeOrder(customer: customer);
     toast(context, 'Sent to the barista. $customer pays later.');
@@ -532,6 +629,7 @@ class CartView extends StatelessWidget {
                 const SizedBox(width: 8),
               ],
               Expanded(
+                flex: 2,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),

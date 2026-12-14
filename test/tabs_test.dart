@@ -5,6 +5,7 @@ import 'package:cafe_pos/models.dart';
 import 'package:cafe_pos/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'open_tab.dart';
 
 class _Api implements ShopApi {
   final loads = <DateTime>[];
@@ -66,13 +67,13 @@ void main() {
     final store = CafeStore();
     store.user = store.staff.first;
     await tester.pumpWidget(CafeApp(store: store));
-    await tester.tap(find.text('Vault'));
+    await openTab(tester, 'Vault');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Sell'));
+    await openTab(tester, 'Sell');
     await tester.pumpAndSettle();
     store.moveCash('From the owner', 12300);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Vault'));
+    await openTab(tester, 'Vault');
     await tester.pumpAndSettle();
     expect(find.text('From the owner, by Mabot'), findsOneWidget);
     expect(find.text(peso(store.cashExpected)), findsWidgets);

@@ -30,7 +30,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   Future<void> _editExpense(Expense e) async {
-    final saved = await showDialog<bool>(context: context, builder: (_) => _ExpenseDialog(expense: e));
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ExpenseDialog(expense: e),
+    );
     if (saved != null && mounted) toast(context, saved ? 'Expense updated' : 'Expense removed: ${peso(e.amount)}');
   }
 
@@ -118,33 +121,40 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           for (final e in shown)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  SizedBox(width: 64, child: Text(shortDate(e.time), style: T.small)),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(e.label, style: T.body),
-                        Text(
-                          [
-                            e.category.label,
-                            if (e.fromVault) 'paid from the vault',
-                            if (e.by.isNotEmpty) 'by ${e.by}',
-                          ].join(', '),
-                          style: T.small,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  // A large amount left no room for the name on a phone.
+                  final narrow = box.maxWidth < 360;
+                  final amount = Text(peso(e.amount), style: T.money);
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.label, style: T.body),
+                            Text(
+                              [
+                                shortDate(e.time),
+                                e.category.label,
+                                if (e.fromVault) 'paid from the vault',
+                                if (e.by.isNotEmpty) 'by ${e.by}',
+                              ].join(', '),
+                              style: T.small,
+                            ),
+                            if (narrow) amount,
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(peso(e.amount), style: T.money),
-                  IconButton(
-                    tooltip: 'Edit ${e.label}',
-                    onPressed: () => _editExpense(e),
-                    icon: const Icon(Icons.edit_outlined, size: 20),
-                  ),
-                ],
+                      ),
+                      if (!narrow) ...[const SizedBox(width: 12), amount],
+                      IconButton(
+                        tooltip: 'Edit ${e.label}',
+                        onPressed: () => _editExpense(e),
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           if (list.length > _shortList)

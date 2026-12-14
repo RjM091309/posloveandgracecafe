@@ -236,7 +236,16 @@ class MoneyRow extends StatelessWidget {
     child: Row(
       children: [
         Expanded(child: Text(label, style: style)),
-        Text(value, style: style.copyWith(fontFeatures: tabular)),
+        const SizedBox(width: 8),
+        // As wide as the value, but never so wide that it runs off the edge.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .4),
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: style.copyWith(fontFeatures: tabular),
+          ),
+        ),
       ],
     ),
   );
@@ -252,11 +261,14 @@ OverlayEntry? _shownToast;
 void toastOn(OverlayState overlay, String text, {bool bad = false}) {
   if (!overlay.mounted) return;
   _shownToast?.remove();
+  // With a dialog or sheet open, its total and buttons are at the bottom.
+  final above = overlay.context.findAncestorStateOfType<NavigatorState>()?.canPop() ?? false;
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _Toast(
       text,
       bad: bad,
+      above: above,
       onDone: () {
         entry.remove();
         if (_shownToast == entry) _shownToast = null;
@@ -267,12 +279,17 @@ void toastOn(OverlayState overlay, String text, {bool bad = false}) {
   overlay.insert(entry);
 }
 
-/// At the bottom, above the tabs of a narrow screen and the keyboard. Taps go
-/// through it to the buttons below, so it never holds up the next order.
+/// At the bottom of a tablet held sideways, over the menu and above the
+/// keyboard. At the top of an upright screen, and over a dialog or sheet,
+/// where the order's total and buttons are at the bottom. Taps go through it
+/// to the buttons below, so it never holds up the next order.
 class _Toast extends StatefulWidget {
-  const _Toast(this.text, {required this.bad, required this.onDone});
+  const _Toast(this.text, {required this.bad, required this.above, required this.onDone});
   final String text;
   final bool bad;
+
+  /// A dialog or sheet was open when it was shown.
+  final bool above;
   final VoidCallback onDone;
 
   @override
@@ -295,44 +312,50 @@ class _ToastState extends State<_Toast> {
   }
 
   @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: SafeArea(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            12,
-            12,
-            12,
-            MediaQuery.viewInsetsOf(context).bottom + (MediaQuery.sizeOf(context).width >= 700 ? 16 : 76),
-          ),
-          child: TweenAnimationBuilder(
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 150),
-            builder: (_, v, child) => Opacity(
-              opacity: v,
-              child: Transform.translate(offset: Offset(0, 12 * (1 - v)), child: child),
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final top = widget.above || size.height > size.width;
+    return IgnorePointer(
+      child: SafeArea(
+        child: Align(
+          alignment: top ? Alignment.topCenter : Alignment.bottomCenter,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              12,
+              12,
+              12,
+              top ? 12 : MediaQuery.viewInsetsOf(context).bottom + (size.width >= 700 ? 16 : 76),
             ),
-            child: Semantics(
-              liveRegion: true,
-              child: Material(
-                color: C.ink,
-                elevation: 6,
-                borderRadius: BorderRadius.circular(4),
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 400),
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        widget.bad ? Icons.error_outline : Icons.check_circle_outline,
-                        size: 20,
-                        color: widget.bad ? C.mango : const Color(0xFF8FD3B0),
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(child: Text(widget.text, style: T.body.copyWith(color: Colors.white))),
-                    ],
+            child: TweenAnimationBuilder(
+              tween: Tween(begin: 0.0, end: 1.0),
+              duration: const Duration(milliseconds: 150),
+              builder: (_, v, child) => Opacity(
+                opacity: v,
+                child: Transform.translate(offset: Offset(0, (top ? -12 : 12) * (1 - v)), child: child),
+              ),
+              child: Semantics(
+                liveRegion: true,
+                child: Material(
+                  color: C.ink,
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 400),
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          widget.bad ? Icons.error_outline : Icons.check_circle_outline,
+                          size: 20,
+                          color: widget.bad ? C.mango : const Color(0xFF8FD3B0),
+                        ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: Text(widget.text, style: T.body.copyWith(color: Colors.white)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -340,8 +363,8 @@ class _ToastState extends State<_Toast> {
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Asks before something that cannot be undone. True only when [action] is tapped.

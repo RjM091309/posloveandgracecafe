@@ -7,6 +7,7 @@ import 'package:cafe_pos/printing/printer_link.dart';
 import 'package:cafe_pos/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'open_tab.dart';
 
 class FakePrinter implements PrinterLink {
   FakePrinter([this.device]);
@@ -154,7 +155,7 @@ void main() {
       store.user = store.staff.first;
       await tester.pumpWidget(CafeApp(store: store));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Settings').last);
+      await openTab(tester, 'Settings');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Printer and vault').first);
       await tester.tap(find.text('Printer and vault').first);
@@ -184,7 +185,7 @@ void main() {
     store.user = store.staff.first;
     await tester.pumpWidget(CafeApp(store: store));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Vault').last);
+    await openTab(tester, 'Vault');
     await tester.pumpAndSettle();
     Future<void> move(String button) async {
       await tester.tap(find.text(button));

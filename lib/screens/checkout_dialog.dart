@@ -69,7 +69,37 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
+  Widget build(BuildContext context) {
+    // On a phone the payment fills the screen, with its button always in view.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      final paid = _paid;
+      return Dialog.fullscreen(
+        child: SafeArea(
+          child: paid != null
+              ? SingleChildScrollView(padding: const EdgeInsets.all(16), child: _done(context, false, paid))
+              : Builder(
+                  builder: (context) {
+                    final (head, body, pay) = _parts(context, false);
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(padding: const EdgeInsets.fromLTRB(16, 8, 8, 0), child: head),
+                        Expanded(
+                          child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), child: body),
+                        ),
+                        const Divider(),
+                        Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), child: pay),
+                      ],
+                    );
+                  },
+                ),
+        ),
+      );
+    }
+    return _dialog(context);
+  }
+
+  Widget _dialog(BuildContext context) => Dialog(
     insetPadding: const EdgeInsets.all(16),
     clipBehavior: Clip.antiAlias,
     child: ConstrainedBox(
@@ -98,6 +128,15 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
       : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, const SizedBox(height: 20), b]);
 
   Widget _payment(BuildContext context, bool wide) {
+    final (head, body, pay) = _parts(context, wide);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [head, const SizedBox(height: 12), body, const SizedBox(height: 20), pay],
+    );
+  }
+
+  /// The title, what is paid and how, and the button that records it.
+  (Widget, Widget, Widget) _parts(BuildContext context, bool wide) {
     final store = Cafe.of(context);
     final lines = widget.order?.lines ?? store.cart;
     final subtotal = lines.fold(0, (s, l) => s + l.total);
@@ -209,44 +248,37 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
             ),
           );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final head = Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                widget.order == null ? 'Payment' : 'Payment for #${widget.order!.number} ${widget.order!.customer}',
-                style: T.title,
-              ),
-            ),
-            IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
-          ],
+        Expanded(
+          child: Text(
+            widget.order == null ? 'Payment' : 'Payment for #${widget.order!.number} ${widget.order!.customer}',
+            style: T.title,
+          ),
         ),
-        const SizedBox(height: 12),
-        _split(wide, summary, entry),
-        const SizedBox(height: 20),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-          onPressed: enough && lines.isNotEmpty
-              ? () {
-                  // A second, very quick tap would sell an empty order.
-                  if (_paid != null) return;
-                  final order = widget.order ?? store.placeOrder();
-                  store.payOrder(order, method: _method, discount: discount, tendered: tendered);
-                  setState(() => _paid = order);
-                  toast(context, 'Order #${order.number} paid: ${peso(order.total)}');
-                  final p = store.printer;
-                  final drawer = isCash && p.openDrawer;
-                  if (store.device != null && (p.autoPrint || drawer)) {
-                    _print(order, receipt: p.autoPrint, drawer: drawer);
-                  }
-                }
-              : null,
-          child: Text(isCash ? 'Complete sale' : 'Payment received'),
-        ),
+        IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close), tooltip: 'Close'),
       ],
     );
+    final pay = FilledButton(
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+      onPressed: enough && lines.isNotEmpty
+          ? () {
+              // A second, very quick tap would sell an empty order.
+              if (_paid != null) return;
+              final order = widget.order ?? store.placeOrder();
+              store.payOrder(order, method: _method, discount: discount, tendered: tendered);
+              setState(() => _paid = order);
+              toast(context, 'Order #${order.number} paid: ${peso(order.total)}');
+              final p = store.printer;
+              final drawer = isCash && p.openDrawer;
+              if (store.device != null && (p.autoPrint || drawer)) {
+                _print(order, receipt: p.autoPrint, drawer: drawer);
+              }
+            }
+          : null,
+      child: Text(isCash ? 'Complete sale' : 'Payment received'),
+    );
+    return (head, _split(wide, summary, entry), pay);
   }
 
   Widget _done(BuildContext context, bool wide, Order order) {
@@ -285,8 +317,12 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
         if (_problem != null) ...[const SizedBox(height: 10), Warning('The printer did not work', _problem!)],
         if (store.device == null) status(Icons.print_disabled_outlined, 'No printer is set up'),
         if (cash && p.openDrawer && !_printing)
-          status(Icons.point_of_sale, _drawerSent ? 'Open signal sent to the cash vault' : 'Open the vault with its key'),
-        if (_receiptSent && !_printing && _problem == null) status(Icons.receipt_long_outlined, 'Receipt sent to printer'),
+          status(
+            Icons.point_of_sale,
+            _drawerSent ? 'Open signal sent to the cash vault' : 'Open the vault with its key',
+          ),
+        if (_receiptSent && !_printing && _problem == null)
+          status(Icons.receipt_long_outlined, 'Receipt sent to printer'),
         if (widget.order == null) status(Icons.coffee_outlined, 'Sent to the barista queue'),
         const SizedBox(height: 24),
         FilledButton(onPressed: () => Navigator.pop(context), child: Text(widget.order == null ? 'New order' : 'Done')),

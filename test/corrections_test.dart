@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'widget_test.dart' show start;
+import 'open_tab.dart';
 
 /// Voids, corrected expenses and old orders.
 void main() {
@@ -183,7 +184,7 @@ void main() {
       final cash = s.cashExpected;
       final milk = s.ingredient('milk').stock;
       await tester.pumpAndSettle();
-      await tap(tester, find.text('Orders').last);
+      await openTab(tester, 'Orders');
       await tap(tester, find.text('Past orders'));
       expect(find.text('Today'), findsOneWidget);
       // Mark's order: paid in cash, not made yet.
@@ -225,7 +226,7 @@ void main() {
     testWidgets('an expense is edited and removed at $size', (tester) async {
       final s = await start(tester, size);
       final cash = s.cashExpected;
-      await tap(tester, find.text('Analytics').last);
+      await openTab(tester, 'Analytics');
       await tap(tester, find.byTooltip('Edit Bought ice'));
       expect(find.textContaining('the vault total changes too'), findsOneWidget);
       await tester.enterText(find.byType(TextField).first, '99.50');

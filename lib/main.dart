@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show DisplayFeatureType;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -57,7 +59,10 @@ class CafeApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: cafeTheme(),
       // Above the dialogs too, so any touch counts as someone using the tablet.
-      builder: (_, child) => Listener(onPointerDown: (_) => store.touched(), child: child),
+      builder: (_, child) => Listener(
+        onPointerDown: (_) => store.touched(),
+        child: _HiddenBars(child: _NarrowDialogs(child: child!)),
+      ),
       home: const Shell(),
     ),
   );
@@ -130,6 +135,9 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   /// Menus, Analytics and Settings.
   static const _ownerTabs = {3, 5, 6};
 
+  /// Sell, Orders, Stock and Vault: the tabs that stay in the bar on a phone.
+  static const _barTabs = {0, 1, 2, 4};
+
   static const _tabs = [
     ('Sell', Icons.add_shopping_cart, OrderScreen()),
     ('Orders', Icons.coffee_maker_outlined, QueueScreen()),
@@ -171,7 +179,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _opened
       ..add(_tab)
       ..retainAll(tabs);
-    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final size = MediaQuery.sizeOf(context);
+    // A phone held sideways keeps its height for the screen: tabs go to the side.
+    final sideways = size.width > size.height && size.width >= 560;
+    final wide = size.width >= 700 || sideways;
+    final short = size.height < 500;
+    // On a phone held upright, owners have more tabs than fit in a row: the
+    // rest go under More.
+    final more = !wide && size.width < 520 && tabs.length > 4;
+    final bar = more
+        ? [
+            for (final i in tabs)
+              if (_barTabs.contains(i)) i,
+          ]
+        : tabs;
+    final hidden = [
+      for (final i in tabs)
+        if (!bar.contains(i)) i,
+    ];
     final toMake = store.orders.where((o) => o.isOpen && o.status == OrderStatus.preparing).length;
     final low = store.ingredients.where((i) => i.isLow).length;
     int badge(int i) => switch (i) {
@@ -181,9 +206,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _ => 0,
     };
 
-    Widget item(int i) {
-      final (label, icon, _) = _tabs[i];
-      final on = i == _tab;
+    void open(int i) {
+      store.restockFor(null);
+      setState(() => _tab = i);
+    }
+
+    Widget button({
+      required String label,
+      required IconData icon,
+      required bool on,
+      required int count,
+      required VoidCallback onTap,
+    }) {
       final color = on ? C.pine : const Color(0xFFD5E6DD);
       return Semantics(
         selected: on,
@@ -193,18 +227,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           borderRadius: BorderRadius.circular(4),
           child: InkWell(
             borderRadius: BorderRadius.circular(4),
-            onTap: () {
-              store.restockFor(null);
-              setState(() => _tab = i);
-            },
+            onTap: onTap,
             child: SizedBox(
-              height: wide ? 66 : 56,
+              height: wide && !short ? 66 : 56,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Badge(
-                    isLabelVisible: badge(i) > 0,
-                    label: Text('${badge(i)}'),
+                    isLabelVisible: count > 0,
+                    label: Text('$count'),
                     backgroundColor: C.mango,
                     textColor: C.ink,
                     child: Icon(icon, size: 23, color: color),
@@ -215,7 +246,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                     child: Text(
                       label,
                       maxLines: 1,
-                      style: TextStyle(fontSize: wide ? 12 : 10.5, fontWeight: FontWeight.w600, color: color),
+                      style: TextStyle(fontSize: wide ? 12 : 11, fontWeight: FontWeight.w600, color: color),
                     ),
                   ),
                 ],
@@ -224,6 +255,44 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           ),
         ),
       );
+    }
+
+    Widget item(int i) {
+      final (label, icon, _) = _tabs[i];
+      return button(label: label, icon: icon, on: i == _tab, count: badge(i), onTap: () => open(i));
+    }
+
+    Future<void> showMore() async {
+      final picked = await showModalBottomSheet<int>(
+        context: context,
+        backgroundColor: C.surface,
+        useSafeArea: true,
+        builder: (context) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final i in hidden)
+                  ListTile(
+                    leading: Badge(
+                      isLabelVisible: badge(i) > 0,
+                      label: Text('${badge(i)}'),
+                      backgroundColor: C.mango,
+                      textColor: C.ink,
+                      child: Icon(_tabs[i].$2, color: i == _tab ? C.pine : C.ink),
+                    ),
+                    title: Text(_tabs[i].$1, style: T.strong.copyWith(color: i == _tab ? C.pine : C.ink)),
+                    selected: i == _tab,
+                    minTileHeight: 56,
+                    onTap: () => Navigator.pop(context, i),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (picked != null) open(picked);
     }
 
     final stack = IndexedStack(
@@ -257,16 +326,18 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
             ? Row(
                 children: [
                   Container(
-                    width: 92,
+                    width: short ? 80 : 92,
                     color: C.pine,
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                    padding: EdgeInsets.symmetric(horizontal: 8, vertical: short ? 6 : 12),
                     child: Column(
                       children: [
                         Expanded(
-                          child: ListView.separated(
-                            itemCount: tabs.length,
-                            separatorBuilder: (_, _) => const SizedBox(height: 6),
-                            itemBuilder: (_, i) => item(tabs[i]),
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: short ? 2 : 6,
+                              children: [for (final i in tabs) item(i)],
+                            ),
                           ),
                         ),
                         const _LogOut(),
@@ -287,8 +358,19 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                   padding: const EdgeInsets.all(4),
                   child: Row(
                     children: [
-                      for (final i in tabs) Expanded(child: item(i)),
-                      const Expanded(child: _LogOut()),
+                      for (final i in bar) Expanded(child: item(i)),
+                      if (hidden.isEmpty)
+                        const Expanded(child: _LogOut())
+                      else
+                        Expanded(
+                          child: button(
+                            label: 'More',
+                            icon: Icons.more_horiz,
+                            on: hidden.contains(_tab),
+                            count: hidden.fold(0, (sum, i) => sum + badge(i)),
+                            onTap: showMore,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -449,6 +531,54 @@ class _Connecting extends StatelessWidget {
                 ),
               ),
       ),
+    );
+  }
+}
+
+/// Dialogs on a phone use nearly the whole width instead of a wide margin.
+class _NarrowDialogs extends StatelessWidget {
+  const _NarrowDialogs({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width >= 600) return child;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        dialogTheme: theme.dialogTheme.copyWith(insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16)),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// The tablet's status and navigation bars are hidden (see [_fullScreen]),
+/// but Android still reports room for them, which left an empty strip at the
+/// top. Only a camera notch keeps its room, so nothing is drawn under it.
+class _HiddenBars extends StatelessWidget {
+  const _HiddenBars({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return child;
+    final media = MediaQuery.of(context);
+    final size = media.size;
+    var notch = EdgeInsets.zero;
+    for (final f in media.displayFeatures) {
+      if (f.type != DisplayFeatureType.cutout) continue;
+      final b = f.bounds;
+      notch = EdgeInsets.fromLTRB(
+        b.left <= 0 && b.height > b.width ? max(notch.left, b.right) : notch.left,
+        b.top <= 0 && b.width >= b.height ? max(notch.top, b.bottom) : notch.top,
+        b.right >= size.width && b.height > b.width ? max(notch.right, size.width - b.left) : notch.right,
+        b.bottom >= size.height && b.width >= b.height ? max(notch.bottom, size.height - b.top) : notch.bottom,
+      );
+    }
+    return MediaQuery(
+      data: media.copyWith(padding: notch, viewPadding: notch),
+      child: child,
     );
   }
 }

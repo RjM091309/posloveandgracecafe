@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -31,8 +32,12 @@ class _LoginScreenState extends State<LoginScreen> {
   String _recoveryCode = '';
   String? _error;
 
+  /// Runs out a moment after the last number, so the last dot is seen filled.
+  Timer? _wait;
+
   @override
   void dispose() {
+    _wait?.cancel();
     _name.dispose();
     super.dispose();
   }
@@ -44,14 +49,20 @@ class _LoginScreenState extends State<LoginScreen> {
   });
 
   void _add(String digit, int length) {
+    if (_typed.length >= length) return;
     setState(() {
       _typed += digit;
       _error = null;
     });
-    if (_typed.length == length) _submit();
+    if (_typed.length == length) {
+      _wait = Timer(const Duration(milliseconds: 200), () {
+        if (mounted) _submit();
+      });
+    }
   }
 
   void _erase() {
+    _wait?.cancel();
     if (_typed.isNotEmpty) setState(() => _typed = _typed.substring(0, _typed.length - 1));
   }
 

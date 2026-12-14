@@ -113,18 +113,24 @@ class CashMoveLine extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 8),
     child: Row(
       children: [
+        // Grows with a larger text setting instead of pushing the amount out.
         SizedBox(
-          width: 76,
+          width: MediaQuery.textScalerOf(context).scale(76),
           child: Text(clock(move.time), style: T.small.copyWith(fontFeatures: tabular)),
         ),
         Expanded(child: Text(move.text, style: T.body)),
-        if (move.amount == 0)
-          const Text('No change', style: T.small)
-        else
-          Text(
-            peso(move.amount, sign: true),
-            style: T.money.copyWith(color: move.amount < 0 ? C.red : C.pine),
-          ),
+        const SizedBox(width: 8),
+        // As wide as the amount, but never so wide that it runs off the edge.
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .3),
+          child: move.amount == 0
+              ? const Text('No change', style: T.small, textAlign: TextAlign.end)
+              : Text(
+                  peso(move.amount, sign: true),
+                  textAlign: TextAlign.end,
+                  style: T.money.copyWith(color: move.amount < 0 ? C.red : C.pine),
+                ),
+        ),
       ],
     ),
   );
@@ -246,13 +252,19 @@ class _CashCountPanelState extends State<CashCountPanel> {
                   spacing: 8,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [Text('Count the cash', style: T.heading), Tag('End of day')],
+                  children: [
+                    Text('Count the cash', style: T.heading),
+                    Tag('End of day'),
+                  ],
                 ),
               ),
               TextButton(onPressed: counted == 0 ? null : _reset, child: const Text('Reset')),
             ],
           ),
-          const Text('Before you close, enter how many of each bill and coin are in the vault. Tap a number to type it.', style: T.small),
+          const Text(
+            'Before you close, enter how many of each bill and coin are in the vault. Tap a number to type it.',
+            style: T.small,
+          ),
           const SizedBox(height: 10),
           _group('Bills', _bills),
           const SizedBox(height: 8),
@@ -273,8 +285,7 @@ class _CashCountPanelState extends State<CashCountPanel> {
           ],
           const SizedBox(height: 12),
           FilledButton(onPressed: counted == 0 ? null : () => _save(counted, diff), child: const Text('Save count')),
-          if (counted == 0)
-            TextButton(onPressed: () => _saveEmpty(expected), child: const Text('The vault is empty')),
+          if (counted == 0) TextButton(onPressed: () => _saveEmpty(expected), child: const Text('The vault is empty')),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'package:cafe_pos/widgets/common.dart';
 import 'package:cafe_pos/widgets/ingredient_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'open_tab.dart';
 
 Future<CafeStore> start(WidgetTester tester, Size size, {bool dayStarted = true}) async {
   tester.view.physicalSize = size;
@@ -35,11 +36,12 @@ void main() {
     Size(768, 1024),
     Size(390, 844),
     Size(360, 640),
+    Size(640, 360),
   ]) {
     testWidgets('every screen fits at $size', (tester) async {
       await start(tester, size);
       for (final tab in ['Orders', 'Stock', 'Menus', 'Vault', 'Analytics', 'Settings', 'Sell']) {
-        await tester.tap(find.text(tab).last);
+        await openTab(tester, tab);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);
       }
@@ -77,11 +79,32 @@ void main() {
     });
   }
 
+  // The smallest phones, big screens, and the larger text sizes in the
+  // phone's settings.
+  for (final (size, text) in const [
+    (Size(320, 568), 1.0),
+    (Size(1920, 1080), 1.0),
+    (Size(360, 640), 1.6),
+    (Size(640, 360), 1.3),
+    (Size(1280, 800), 1.6),
+    (Size(800, 1280), 1.6),
+  ]) {
+    testWidgets('every screen fits at $size with text x$text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = text;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await start(tester, size);
+      for (final tab in ['Orders', 'Stock', 'Menus', 'Vault', 'Analytics', 'Settings', 'Sell']) {
+        await openTab(tester, tab);
+        expect(tester.takeException(), isNull, reason: tab);
+      }
+    });
+  }
+
   testWidgets('cash-out counted as an expense reaches vault and analytics', (tester) async {
     final store = await start(tester, const Size(390, 844));
     final cash = store.cashExpected;
     final spent = store.buckets(Period.days).last.expenses;
-    await tester.tap(find.text('Vault'));
+    await openTab(tester, 'Vault');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cash out'));
     await tester.pumpAndSettle();
@@ -105,7 +128,7 @@ void main() {
     final store = await start(tester, const Size(1280, 800));
     final cash = store.cashExpected;
     final spent = store.buckets(Period.days).last.expenses;
-    await tester.tap(find.text('Vault'));
+    await openTab(tester, 'Vault');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cash out'));
     await tester.pumpAndSettle();
@@ -123,7 +146,7 @@ void main() {
 
   testWidgets('every analytics period and the table fit on a small phone', (tester) async {
     await start(tester, const Size(360, 640));
-    await tester.tap(find.text('Analytics'));
+    await openTab(tester, 'Analytics');
     await tester.pumpAndSettle();
     for (final p in Period.values) {
       await tester.tap(find.text(p.label));
@@ -159,7 +182,7 @@ void main() {
   for (final size in const [Size(1280, 800), Size(800, 1280), Size(360, 640)]) {
     testWidgets('add a recipe, give it an ingredient and sell it at $size', (tester) async {
       final store = await start(tester, size);
-      await tester.tap(find.text('Menus').last);
+      await openTab(tester, 'Menus');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add menu'));
       await tester.pumpAndSettle();
@@ -208,7 +231,7 @@ void main() {
 
   testWidgets('new ingredient form fits and saves on a small phone', (tester) async {
     final store = await start(tester, const Size(360, 640));
-    await tester.tap(find.text('Stock'));
+    await openTab(tester, 'Stock');
     await tester.pumpAndSettle();
     await tester.tap(find.text('New ingredient'));
     await tester.pumpAndSettle();
@@ -254,7 +277,7 @@ void main() {
     final store = await start(tester, const Size(800, 1280));
     final oat = store.ingredient('oat');
     final cash = store.cashExpected;
-    await tester.tap(find.text('Stock'));
+    await openTab(tester, 'Stock');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Restock').first); // Oat milk is the first low item.
     await tester.pumpAndSettle();
@@ -301,7 +324,7 @@ void main() {
 
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Orders').last);
+      await openTab(tester, 'Orders');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Unpaid (2)'));
       await tester.pumpAndSettle();
@@ -329,7 +352,7 @@ void main() {
   for (final size in const [Size(1280, 800), Size(800, 1280), Size(360, 640)]) {
     testWidgets('every settings section fits at $size', (tester) async {
       await start(tester, size);
-      await tester.tap(find.text('Settings').last);
+      await openTab(tester, 'Settings');
       await tester.pumpAndSettle();
       for (final s in ['Printer and vault', 'Ordering', 'Payment', 'Add-ons', 'Shop and receipt']) {
         await tester.ensureVisible(find.text(s));
@@ -372,7 +395,7 @@ void main() {
 
   testWidgets('add a cup size and sell in it', (tester) async {
     final store = await start(tester, const Size(360, 640));
-    await tester.tap(find.text('Settings'));
+    await openTab(tester, 'Settings');
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Ordering'));
     await tester.pumpAndSettle();
@@ -391,7 +414,7 @@ void main() {
     expect(store.sizes.map((s) => s.label), ['Regular', 'Large', 'Extra Large']);
     expect(store.ingredient(store.sizes.last.cupId).stock, 50);
 
-    await tester.tap(find.text('Sell'));
+    await openTab(tester, 'Sell');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Americano').first);
     await tester.pumpAndSettle();
@@ -433,7 +456,7 @@ void main() {
     await start(tester, const Size(1280, 800));
     expect(tester.getSize(find.byType(TextField).first).height, 48);
     for (final tab in ['Sell', 'Orders', 'Stock', 'Vault', 'Analytics']) {
-      await tester.tap(find.text(tab).last);
+      await openTab(tester, tab);
       await tester.pumpAndSettle();
       final controls = [
         ...find
@@ -516,7 +539,7 @@ void main() {
 
   testWidgets('editing and removing a menu item says so', (tester) async {
     final store = await start(tester, const Size(1280, 800));
-    await tester.tap(find.text('Menus').last);
+    await openTab(tester, 'Menus');
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Edit name, price and category'));
     await tester.pumpAndSettle();
@@ -534,7 +557,7 @@ void main() {
 
   testWidgets('removing an add-on and staff says so', (tester) async {
     final store = await start(tester, const Size(1280, 800));
-    await tester.tap(find.text('Settings').last);
+    await openTab(tester, 'Settings');
     await tester.pumpAndSettle();
     final addOn = store.addOns.first.name;
     for (final (section, name, message) in [
@@ -551,8 +574,8 @@ void main() {
     }
   });
 
-  testWidgets('adding to an order says so at the bottom, and buttons under it still work', (tester) async {
-    for (final size in const [Size(800, 1280), Size(360, 640)]) {
+  testWidgets('adding to an order says so out of the way of the total, and buttons under it still work', (tester) async {
+    for (final size in const [Size(800, 1280), Size(360, 640), Size(1280, 800)]) {
       final store = await start(tester, size);
       await tester.tap(find.text('Americano').first);
       await tester.pumpAndSettle();
@@ -560,7 +583,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(store.cart, hasLength(1));
       expect(find.text('Americano added to the order'), findsOneWidget);
-      expect(tester.getRect(find.text('Americano added to the order')).top, greaterThan(size.height * 3 / 4));
+      // At the top of an upright screen, where the order is at the bottom; at the
+      // bottom of a tablet held sideways, over the menu.
+      final rect = tester.getRect(find.text('Americano added to the order'));
+      if (size.height > size.width) {
+        expect(rect.bottom, lessThan(size.height / 4));
+      } else {
+        expect(rect.top, greaterThan(size.height * 3 / 4));
+        expect(rect.right, lessThan(tester.getRect(find.text('Current order')).left));
+      }
       final pay = size.width < 700 ? 'View order (1)' : 'Pay now';
       await tester.tap(find.text(pay));
       await tester.pumpAndSettle();
@@ -573,7 +604,7 @@ void main() {
 
   testWidgets('marking an order ready and served asks first', (tester) async {
     final store = await start(tester, const Size(1280, 800));
-    await tester.tap(find.text('Orders').last);
+    await openTab(tester, 'Orders');
     await tester.pumpAndSettle();
     int count(OrderStatus s) => store.orders.where((o) => o.status == s).length;
     for (final (button, from) in [('Mark ready', OrderStatus.preparing), ('Mark served', OrderStatus.ready)]) {
@@ -596,7 +627,7 @@ void main() {
 
   testWidgets('switching a setting says so', (tester) async {
     final store = await start(tester, const Size(1280, 800));
-    await tester.tap(find.text('Settings').last);
+    await openTab(tester, 'Settings');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ordering').first);
     await tester.pumpAndSettle();
@@ -608,7 +639,7 @@ void main() {
 
   testWidgets('a new menu item can only start from its own category', (tester) async {
     final store = await start(tester, const Size(1280, 1000));
-    await tester.tap(find.text('Menus').last);
+    await openTab(tester, 'Menus');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add menu'));
     await tester.pumpAndSettle();
@@ -748,7 +779,7 @@ void main() {
   for (final size in const [Size(1280, 800), Size(360, 640)]) {
     testWidgets('the owner sees cash history, a cashier does not, at $size', (tester) async {
       final store = await start(tester, size);
-      await tester.tap(find.text('Vault').last);
+      await openTab(tester, 'Vault');
       await tester.pumpAndSettle();
       await tester.tap(find.text('History'));
       await tester.pumpAndSettle();

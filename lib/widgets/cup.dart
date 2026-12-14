@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -19,10 +20,13 @@ class CupView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
-    final CustomPainter painter;
+    final _Drawing painter;
+    final String key;
     if (!item.isDrink) {
       final id = item.recipe.firstOrNull?.ingredientId ?? 'cookie';
-      painter = _PastryPainter(item.icon, store.ingredient(id).color, faded: faded);
+      final color = store.ingredient(id).color;
+      painter = _PastryPainter(item.icon, color, faded: faded);
+      key = 'p${item.icon.codePoint} ${color.toARGB32()} $faded';
     } else {
       final volumes = <Ingredient, double>{};
       void add(String id, double n) {
@@ -37,6 +41,8 @@ class CupView extends StatelessWidget {
         add(a.ingredientId, a.amount);
       }
       final layers = volumes.entries.toList()..sort((a, b) => a.key.layer.index.compareTo(b.key.layer.index));
+      key =
+          'd${item.iced} ${item.foam} $faded ${[for (final l in layers) '${l.key.color.toARGB32()}:${l.value}'].join(',')}';
       painter = _CupPainter(
         [for (final l in layers) (l.key.color, l.value)],
         iced: item.iced,
@@ -44,13 +50,58 @@ class CupView extends StatelessWidget {
         faded: faded,
       );
     }
-    return ExcludeSemantics(
-      child: AspectRatio(
-        aspectRatio: .9,
-        child: CustomPaint(painter: painter, size: Size.infinite),
-      ),
+    return ExcludeSemantics(child: AspectRatio(aspectRatio: .9, child: _Picture(painter, key)));
+  }
+}
+
+/// A finished drawing, kept as a picture. The menu shows a dozen cups at once,
+/// and drawing their clipped layers again on every frame of a dialog or a
+/// scroll was too slow for the tablet; a picture is cheap to show again.
+class _Picture extends StatelessWidget {
+  const _Picture(this.painter, this.name);
+  final _Drawing painter;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(painter: _PicturePainter(painter, name, MediaQuery.devicePixelRatioOf(context)), size: Size.infinite);
+}
+
+class _PicturePainter extends CustomPainter {
+  _PicturePainter(this.drawing, this.name, this.ratio);
+  final _Drawing drawing;
+  final String name;
+  final double ratio;
+
+  static final _kept = <String, ui.Image>{};
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final width = (size.width * ratio).ceil();
+    final height = (size.height * ratio).ceil();
+    final key = '$name $width $height';
+    var image = _kept[key];
+    if (image == null) {
+      final recorder = ui.PictureRecorder();
+      drawing.paint(Canvas(recorder)..scale(width / size.width, height / size.height), size);
+      final picture = recorder.endRecording();
+      image = picture.toImageSync(width, height);
+      picture.dispose();
+      // Old pictures are let go, not disposed: one may still be on screen.
+      if (_kept.length > 300) _kept.remove(_kept.keys.first);
+      _kept[key] = image;
+    }
+    canvas.drawImageRect(
+      image,
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.medium,
     );
   }
+
+  @override
+  bool shouldRepaint(_PicturePainter old) => name != old.name || ratio != old.ratio;
 }
 
 /// Draws on a 90 by 100 board, scaled to the space there is.
@@ -195,13 +246,7 @@ class _CupPainter extends _Drawing {
 
     canvas.drawPath(glass.path, line(_edge, 1.5));
     canvas.drawOval(glass.ring(glass.top), line(_edge, 1.5));
-    canvas.drawArc(
-      glass.ring(glass.top + .9),
-      math.pi * .55,
-      math.pi * .3,
-      false,
-      line(const Color(0xCCFFFFFF), 1),
-    );
+    canvas.drawArc(glass.ring(glass.top + .9), math.pi * .55, math.pi * .3, false, line(const Color(0xCCFFFFFF), 1));
 
     if (iced) {
       for (final (dx, y, s) in const [(-18.0, 47.0, 1.1), (-15.5, 63.0, 1.4), (16.5, 55.0, 1.3), (14.0, 74.0, 1.0)]) {
@@ -382,8 +427,17 @@ class _PastryPainter extends _Drawing {
     canvas.drawPath(coil(0), line(_dark, 1.6));
     // Grated cheese.
     for (final (x, y, turn) in const [
-      (38.0, 51.0, .5), (50.0, 49.0, -.4), (45.0, 56.0, .1), (31.0, 56.0, -.6), (59.0, 55.0, .7),
-      (24.0, 63.0, .3), (38.0, 63.0, -.3), (52.0, 63.0, .4), (66.0, 64.0, -.5), (33.0, 71.0, .6), (48.0, 73.0, -.2),
+      (38.0, 51.0, .5),
+      (50.0, 49.0, -.4),
+      (45.0, 56.0, .1),
+      (31.0, 56.0, -.6),
+      (59.0, 55.0, .7),
+      (24.0, 63.0, .3),
+      (38.0, 63.0, -.3),
+      (52.0, 63.0, .4),
+      (66.0, 64.0, -.5),
+      (33.0, 71.0, .6),
+      (48.0, 73.0, -.2),
       (60.0, 71.0, .2),
     ]) {
       final d = Offset(math.cos(turn), math.sin(turn)) * 3;
@@ -396,8 +450,13 @@ class _PastryPainter extends _Drawing {
     // Puffed segments along a curve, the tips first and the middle on top.
     const center = Offset(45, 84);
     for (final (turn, width, length) in const [
-      (-1.16, 9.0, 15.0), (1.16, 9.0, 15.0), (-.8, 13.0, 22.0), (.8, 13.0, 22.0),
-      (-.42, 16.0, 28.0), (.42, 16.0, 28.0), (0.0, 18.0, 32.0),
+      (-1.16, 9.0, 15.0),
+      (1.16, 9.0, 15.0),
+      (-.8, 13.0, 22.0),
+      (.8, 13.0, 22.0),
+      (-.42, 16.0, 28.0),
+      (.42, 16.0, 28.0),
+      (0.0, 18.0, 32.0),
     ]) {
       canvas.save();
       canvas.translate(center.dx, center.dy);
@@ -431,8 +490,14 @@ class _PastryPainter extends _Drawing {
       canvas.drawCircle(Offset(x, y), 1.1, fill(_dark));
     }
     for (final (x, y, s) in const [
-      (34.0, 43.0, 4.6), (52.0, 37.0, 4.2), (58.0, 58.0, 4.8), (41.0, 62.0, 4.4), (27.0, 58.0, 3.4), (47.0, 49.0, 3.6),
-      (53.0, 72.0, 3.2), (66.0, 49.0, 2.8),
+      (34.0, 43.0, 4.6),
+      (52.0, 37.0, 4.2),
+      (58.0, 58.0, 4.8),
+      (41.0, 62.0, 4.4),
+      (27.0, 58.0, 3.4),
+      (47.0, 49.0, 3.6),
+      (53.0, 72.0, 3.2),
+      (66.0, 49.0, 2.8),
     ]) {
       canvas.drawOval(_oval(x, y, s, s * .86), fill(const Color(0xFF4A2618)));
       canvas.drawOval(_oval(x - s * .3, y - s * .32, s * .34, s * .22), fill(const Color(0x80FFFFFF)));
@@ -453,7 +518,14 @@ class _PastryPainter extends _Drawing {
     canvas.drawPath(slice(0), fill(crust));
     canvas.drawPath(slice(3), blend(box, [_light, Color.lerp(color, _light, .45)!]));
     for (final (x, y) in const [
-      (33.0, 43.0), (57.0, 41.0), (64.0, 52.0), (27.0, 60.0), (45.0, 50.0), (35.0, 74.0), (60.0, 72.0), (48.0, 38.0),
+      (33.0, 43.0),
+      (57.0, 41.0),
+      (64.0, 52.0),
+      (27.0, 60.0),
+      (45.0, 50.0),
+      (35.0, 74.0),
+      (60.0, 72.0),
+      (48.0, 38.0),
     ]) {
       canvas.drawOval(_oval(x, y, 1.5, 1.1), fill(crust));
     }

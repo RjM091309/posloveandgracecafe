@@ -4,6 +4,7 @@ import 'package:cafe_pos/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'open_tab.dart';
 
 void main() {
   Future<void> open(WidgetTester tester, CafeStore store, [Size size = const Size(1280, 800)]) async {
@@ -20,6 +21,9 @@ void main() {
       await tester.tap(find.text(d).last);
       await tester.pumpAndSettle();
     }
+    // The last number opens after a short pause.
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
   }
 
   for (final size in const [Size(1280, 800), Size(800, 1280), Size(1024, 600), Size(360, 640)]) {
@@ -93,6 +97,7 @@ void main() {
       await tester.sendKeyEvent(k);
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+    await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
     expect(store.user!.name, 'Mabot');
     store.logOut();
@@ -108,7 +113,7 @@ void main() {
     final store = CafeStore();
     store.logIn(store.staff.first, '1234');
     await open(tester, store);
-    await tester.tap(find.text('Settings').last);
+    await openTab(tester, 'Settings');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Staff'));
     await tester.pumpAndSettle();
@@ -151,11 +156,11 @@ void main() {
       await tester.tap(find.text('Americano can be sold now'));
       await tester.pumpAndSettle();
       expect(store.restockingFor, isNull);
-      await tester.tap(find.text('Stock').last);
+      await openTab(tester, 'Stock');
       await tester.pumpAndSettle();
       expect(find.text('No stock'), findsWidgets);
       for (final tab in ['Menus', 'Orders', 'Vault', 'Analytics', 'Settings']) {
-        await tester.tap(find.text(tab).last);
+        await openTab(tester, tab);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: tab);
       }
