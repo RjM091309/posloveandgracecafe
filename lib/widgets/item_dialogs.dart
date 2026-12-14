@@ -8,6 +8,14 @@ import 'common.dart';
 
 final _decimal = FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}\.?\d{0,2}'));
 
+/// One ml or gram often costs less than a centavo.
+final _unitCost = FilteringTextInputFormatter.allow(RegExp(r'^\d{0,6}\.?\d{0,4}'));
+
+/// What a field says now, or [was] while nobody changed its text. The text can
+/// be rounded, and saving must not round the number behind it.
+double? _typed(TextEditingController c, String text, double? was) =>
+    was != null && c.text == text ? was : double.tryParse(c.text);
+
 Future<bool> confirmRemove(BuildContext context, String name, String effect) async =>
     await showDialog<bool>(
       context: context,
@@ -56,7 +64,7 @@ class MenuItemDialog extends StatefulWidget {
 
 class _MenuItemDialogState extends State<MenuItemDialog> {
   late final _name = TextEditingController(text: widget.item?.name);
-  late final _price = TextEditingController(text: widget.item == null ? '' : qty(widget.item!.price / 100));
+  late final _price = TextEditingController(text: widget.item == null ? '' : exact(widget.item!.price / 100));
   late Category _category = widget.item?.category ?? Category.hot;
   late bool _iced = widget.item?.iced ?? false;
   MenuItem? _copyFrom;
@@ -202,9 +210,12 @@ class _IngredientDialogState extends State<IngredientDialog> {
   ];
   late final _old = widget.ingredient;
   late final _name = TextEditingController(text: _old?.name);
-  late final _stock = TextEditingController(text: _old == null ? '' : qty(_old.stock));
-  late final _low = TextEditingController(text: _old == null ? '' : qty(_old.low));
-  late final _cost = TextEditingController(text: _old == null ? '' : '${_old.unitCost / 100}');
+  late final _stockText = _old == null ? '' : exact(_old.stock);
+  late final _lowText = _old == null ? '' : exact(_old.low);
+  late final _costText = _old == null ? '' : exact(_old.unitCost / 100, 4);
+  late final _stock = TextEditingController(text: _stockText);
+  late final _low = TextEditingController(text: _lowText);
+  late final _cost = TextEditingController(text: _costText);
   late String _unit = _old?.unit ?? 'ml';
   late Layer _layer = _old?.layer ?? Layer.syrup;
   late Color _color = _old?.color ?? _colors[2].$1;
@@ -226,10 +237,10 @@ class _IngredientDialogState extends State<IngredientDialog> {
     super.dispose();
   }
 
-  Widget _number(TextEditingController c, {String? prefix, String? suffix}) => TextField(
+  Widget _number(TextEditingController c, {String? prefix, String? suffix, TextInputFormatter? format}) => TextField(
     controller: c,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    inputFormatters: [_decimal],
+    inputFormatters: [format ?? _decimal],
     decoration: InputDecoration(prefixText: prefix, suffixText: suffix),
     onChanged: (_) => setState(() {}),
   );
@@ -238,9 +249,15 @@ class _IngredientDialogState extends State<IngredientDialog> {
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
     final name = _name.text.trim();
-    final stock = double.tryParse(_stock.text);
-    final low = double.tryParse(_low.text);
-    final cost = double.tryParse(_cost.text);
+    final stock = _typed(_stock, _stockText, _old?.stock);
+    final low = _typed(_low, _lowText, _old?.low);
+    // In centavos.
+    final pesos = double.tryParse(_cost.text);
+    final cost = _typed(_cost, _costText, _old?.unitCost) == null
+        ? null
+        : _old != null && _cost.text == _costText
+        ? _old.unitCost
+        : pesos! * 100;
     final blocked = _old == null ? null : store.removalBlock(_old);
     final taken = store.ingredients.any((i) => i != _old && i.name.toLowerCase() == name.toLowerCase());
     final ready = name.isNotEmpty && !taken && stock != null && low != null && cost != null;
@@ -291,7 +308,7 @@ class _IngredientDialogState extends State<IngredientDialog> {
                 Expanded(child: _Field('Restock at', _number(_low, suffix: _unit))),
               ],
             ),
-            _Field('Cost per $_unit', _number(_cost, prefix: '₱ ')),
+            _Field('Cost per $_unit', _number(_cost, prefix: '₱ ', format: _unitCost)),
             if (_unit != 'pcs')
               _Field(
                 'In the cup drawing',
@@ -365,7 +382,7 @@ class _IngredientDialogState extends State<IngredientDialog> {
                     unit: _unit,
                     stock: stock,
                     low: low,
-                    unitCost: cost * 100,
+                    unitCost: cost,
                     color: _color,
                     layer: _layer,
                   ),
@@ -390,8 +407,8 @@ class SizeDialog extends StatefulWidget {
 class _SizeDialogState extends State<SizeDialog> {
   late final _old = widget.size;
   late final _name = TextEditingController(text: _old?.label);
-  late final _ounces = TextEditingController(text: _old == null ? '' : qty(_old.ounces));
-  late final _extra = TextEditingController(text: _old == null ? '' : qty(_old.extra / 100));
+  late final _ounces = TextEditingController(text: _old == null ? '' : exact(_old.ounces));
+  late final _extra = TextEditingController(text: _old == null ? '' : exact(_old.extra / 100));
   final _cups = TextEditingController();
   final _cost = TextEditingController();
 
@@ -531,8 +548,8 @@ class AddOnDialog extends StatefulWidget {
 class _AddOnDialogState extends State<AddOnDialog> {
   late final _old = widget.addOn;
   late final _name = TextEditingController(text: _old?.name);
-  late final _price = TextEditingController(text: _old == null ? '' : qty(_old.price / 100));
-  late final _amount = TextEditingController(text: _old == null ? '' : qty(_old.amount));
+  late final _price = TextEditingController(text: _old == null ? '' : exact(_old.price / 100));
+  late final _amount = TextEditingController(text: _old == null ? '' : exact(_old.amount));
   late String? _ingredient = _old?.ingredientId;
 
   @override
@@ -624,8 +641,8 @@ class AmountDialog extends StatefulWidget {
 }
 
 class _AmountDialogState extends State<AmountDialog> {
-  late final _amount = TextEditingController(text: qty(widget.amount))
-    ..selection = TextSelection(baseOffset: 0, extentOffset: qty(widget.amount).length);
+  late final _amount = TextEditingController(text: exact(widget.amount))
+    ..selection = TextSelection(baseOffset: 0, extentOffset: exact(widget.amount).length);
 
   @override
   void dispose() {

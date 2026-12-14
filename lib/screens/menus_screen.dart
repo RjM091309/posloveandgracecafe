@@ -240,7 +240,7 @@ class _MenuDetail extends StatelessWidget {
       toast(
         context,
         amount > 0
-            ? '${i.name} in ${item.name}: ${qty(amount)} ${i.unit}'
+            ? '${i.name} in ${item.name}: ${exact(amount)} ${i.unit}'
             : '${i.name} taken out of ${item.name}',
       );
     }
@@ -267,7 +267,7 @@ class _MenuDetail extends StatelessWidget {
           const SizedBox(width: 12),
           AmountStepper(
             width: 68,
-            label: '${qty(r.amount)} ${i.unit}',
+            label: '${exact(r.amount)} ${i.unit}',
             what: i.name,
             onEdit: () async {
               final typed = await showDialog<double>(

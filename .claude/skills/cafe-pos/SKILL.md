@@ -54,12 +54,18 @@ On Android, `LocalDb.saveCopy` also puts a JSON copy in `Documents/Love and Grac
 - Change saved data through a `CafeStore` method, which must also `_send` the change. Without the `_send` it looks right on screen and is gone after a restart.
 - A new kind of change or field touches all of: the store, `shop_data.dart`, `local_db.dart`, `docs/api.md` and the tests.
 - Tablets hold real records. New JSON fields need a default when missing, so old databases and backup files still open. A change to the SQLite tables needs a higher `version` and an `onUpgrade`.
-- Menu items are never deleted, only marked `removed`, because past sales name them.
+- Menu items are never deleted, only marked `removed`, because past sales name them. Order lines keep their own `name`, `isDrink`, prices and size, so editing the menu never changes an old order: show `l.name`, not `l.item.name`.
+- Orders are never deleted either. `voidOrder` keeps the order but takes it out of the sales, and out of the vault when cash goes back. Only with an owner's PIN (`ownerWith`), also when a cashier is logged in. In lists use `isOpen`, `isSale` and `isUnpaid`, which leave voided orders out.
+- A sale of an earlier day that is not served yet is in both `orders` and `pastSales`. Count sales only through `salesBetween` and `topSellers`.
+- Correcting an expense moves the vault total only while its cash move is today's and no cash was counted after it (`changesVault`).
+- Show typed amounts with `exact()` and worked-out ones with `qty()`. A form must hand back the old number when its text was not changed. Compare stock with `crumb` to spare, and store it through `tidy()`.
+- Availability is per size: ask `canSell`, `sizeToSell` or `servingsLeft`, not only the base size.
+- `CafeStore.unsaved` counts changes that may be lost; `Shell` shows them in red on every tab, for everyone.
 - Placing an order takes its ingredients from stock, paid or not. Only cash payments go into the vault.
 - Opening cash is the total left from the day before, plus what is **added** in Start day (a second move of kind `opening`). Start day never replaces the old cash; only saving a cash count corrects the total. Selling is blocked until then: adding an item, Pay now, Pay later and Take payment go through `ensureDayStarted`, which opens the dialog. Start day asks for one amount; only the count in Vault, for closing, asks for bills and coins (`lib/widgets/vault_cash.dart`), saved as a move of kind `count`. Owners see past days under History (`CafeStore.cashHistory`).
 - Only the tab on screen rebuilds when the store changes: `Shell` wraps each tab in a `Cafe` with `active`, and a tab is first built when opened. Use `Cafe.read` where no rebuild is needed. Lists that grow through the day start short with a "Show all".
-- `Shell` checks every minute for a new day (`checkDay`), but waits while a dialog or an order is open.
-- Drinks and pastries are drawn in `lib/widgets/cup.dart` from the recipe and the ingredient color; there are no picture files.
+- `Shell` checks every minute for a new day (`checkDay`), but waits while a dialog is open. An unfinished order is carried over. The same timer locks the tablet when it was left alone (`settings.lockMinutes`, `leftAlone`).
+- Drinks and pastries are drawn in `lib/widgets/cup.dart` from the recipe and the ingredient color; there are no picture files. The one picture is the shop's GCash QR (`lib/widgets/gcash_qr.dart`), kept as a record of kind `files`; keep it under 1 MB, since Android cannot read a bigger row.
 - Menus, Analytics and Settings are for owners only (`_ownerTabs` in `lib/main.dart`). `_tabs` is indexed by position there, in the badges and in `?tab=`.
 - Every add, edit, remove or recorded amount ends with a `toast()` that names it; use `bad: true` when it failed. Ask first before removing something (`confirmRemove`).
 - Every screen must fit from 360x640 to 1366x768, upright and sideways. `test/widget_test.dart` checks this.

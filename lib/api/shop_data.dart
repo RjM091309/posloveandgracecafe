@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -39,6 +42,7 @@ class ShopData {
     required this.printer,
     this.staff = const [],
     this.lastOrderNumber = 0,
+    this.gcashQr,
   });
 
   /// Reads all of it or throws, so the app never ends up half loaded.
@@ -67,6 +71,7 @@ class ShopData {
       printer: printerFromJson(settings['receipt'] as Json? ?? {}),
       staff: _list(j['staff'], staffFromJson),
       lastOrderNumber: _int(j['lastOrderNumber'] ?? 0),
+      gcashQr: _picture(j['gcashQr']),
     );
   }
 
@@ -85,6 +90,9 @@ class ShopData {
   /// The highest order number so far, whatever the day.
   final int lastOrderNumber;
 
+  /// The shop's own GCash QR, as a PNG picture.
+  final Uint8List? gcashQr;
+
   Json toJson() => {
     'ingredients': [for (final i in ingredients) ingredientToJson(i)],
     'menuItems': [for (final m in menuItems) menuItemToJson(m)],
@@ -99,7 +107,17 @@ class ShopData {
     'settings': settingsToJson(settings, printer),
     'staff': [for (final s in staff) staffToJson(s)],
     'lastOrderNumber': lastOrderNumber,
+    if (gcashQr case final png?) 'gcashQr': base64Encode(png),
   };
+}
+
+/// A damaged picture must not keep the shop closed.
+Uint8List? _picture(Object? v) {
+  try {
+    return v is String && v.isNotEmpty ? base64Decode(v) : null;
+  } on FormatException {
+    return null;
+  }
 }
 
 Json ingredientToJson(Ingredient i, {bool stock = true}) => {
@@ -201,9 +219,9 @@ Json orderToJson(Order o) => {
     for (final l in o.lines)
       {
         'itemId': l.item.id,
-        'name': l.item.name,
+        'name': l.name,
         'basePrice': l.basePrice,
-        'size': l.item.isDrink ? cupSizeToJson(l.size) : null,
+        'size': l.isDrink ? cupSizeToJson(l.size) : null,
         'sweetness': l.sweetness,
         'addOns': [for (final a in l.addOns) addOnToJson(a)],
         'quantity': l.quantity,
@@ -211,7 +229,10 @@ Json orderToJson(Order o) => {
       },
   ],
   'payment': o.isPaid ? paymentToJson(o) : null,
+  'void': o.isVoid ? voidToJson(o.voided!) : null,
 };
+
+Json voidToJson(OrderVoid v) => {'time': _utc(v.time), 'by': v.by, 'reason': v.reason, 'refund': v.refund};
 
 Json paymentToJson(Order o) => {
   'paidAt': _utc(o.paidAt!),
@@ -240,6 +261,8 @@ Order orderFromJson(Json j, Map<String, MenuItem> items) {
               0,
               [],
             ),
+        name: l['name'] as String,
+        isDrink: size != null,
         basePrice: _int(l['basePrice']),
         size: size == null ? CupSize.regular : cupSizeFromJson(size),
         sweetness: _int(l['sweetness'] ?? 100),
@@ -255,6 +278,14 @@ Order orderFromJson(Json j, Map<String, MenuItem> items) {
       ..discount = _int(p['discount'])
       ..tendered = _int(p['tendered']);
   }
+  if (j['void'] case final Json v) {
+    order.voided = OrderVoid(
+      time: _time(v['time']),
+      by: v['by'] as String? ?? '',
+      reason: v['reason'] as String? ?? '',
+      refund: _int(v['refund'] ?? 0),
+    );
+  }
   return order;
 }
 
@@ -264,6 +295,7 @@ Json cashMoveToJson(CashMove c) => {
   'label': c.label,
   'amount': c.amount,
   'time': _utc(c.time),
+  'by': c.by,
 };
 
 CashMove cashMoveFromJson(Json j) => CashMove(
@@ -272,6 +304,7 @@ CashMove cashMoveFromJson(Json j) => CashMove(
   _time(j['time']),
   id: j['id'] as String,
   kind: CashKind.values.byName(j['kind'] as String),
+  by: j['by'] as String? ?? '',
 );
 
 Json expenseToJson(Expense e) => {
@@ -281,6 +314,7 @@ Json expenseToJson(Expense e) => {
   'amount': e.amount,
   'time': _utc(e.time),
   'fromVault': e.fromVault,
+  'by': e.by,
 };
 
 Expense expenseFromJson(Json j) => Expense(
@@ -290,6 +324,7 @@ Expense expenseFromJson(Json j) => Expense(
   _time(j['time']),
   id: j['id'] as String,
   fromVault: _bool(j['fromVault']),
+  by: j['by'] as String? ?? '',
 );
 
 /// Which printer is used belongs to the tablet, so it is left out.
@@ -298,6 +333,7 @@ Json settingsToJson(ShopSettings s, PrinterSettings p) => {
   'methods': [for (final m in s.methods) m.name],
   'discountOn': s.discountOn,
   'discountPercent': s.discountPercent,
+  'lockMinutes': s.lockMinutes,
   'receipt': {
     'shopName': p.shopName,
     'address': p.address,
@@ -315,6 +351,7 @@ ShopSettings settingsFromJson(Json j) {
   if (j['payLater'] case final v?) s.payLater = _bool(v);
   if (j['discountOn'] case final v?) s.discountOn = _bool(v);
   if (j['discountPercent'] case final v?) s.discountPercent = _int(v);
+  if (j['lockMinutes'] case final v?) s.lockMinutes = _int(v);
   if (j['methods'] case final List v) {
     s.methods
       ..clear()

@@ -5,6 +5,7 @@ import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/item_dialogs.dart' show confirmRemove;
 import '../widgets/sales_chart.dart';
 
 class AnalyticsScreen extends StatefulWidget {
@@ -26,6 +27,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     if (saved == true && mounted) {
       toast(context, 'Expense recorded: ${peso(store.expenses.first.amount)}');
     }
+  }
+
+  Future<void> _editExpense(Expense e) async {
+    final saved = await showDialog<bool>(context: context, builder: (_) => _ExpenseDialog(expense: e));
+    if (saved != null && mounted) toast(context, saved ? 'Expense updated' : 'Expense removed: ${peso(e.amount)}');
   }
 
   @override
@@ -121,7 +127,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       children: [
                         Text(e.label, style: T.body),
                         Text(
-                          e.fromVault ? '${e.category.label}, paid from the vault' : e.category.label,
+                          [
+                            e.category.label,
+                            if (e.fromVault) 'paid from the vault',
+                            if (e.by.isNotEmpty) 'by ${e.by}',
+                          ].join(', '),
                           style: T.small,
                         ),
                       ],
@@ -129,6 +139,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   ),
                   const SizedBox(width: 12),
                   Text(peso(e.amount), style: T.money),
+                  IconButton(
+                    tooltip: 'Edit ${e.label}',
+                    onPressed: () => _editExpense(e),
+                    icon: const Icon(Icons.edit_outlined, size: 20),
+                  ),
                 ],
               ),
             ),
@@ -286,18 +301,35 @@ class _BucketTable extends StatelessWidget {
   }
 }
 
+/// Records an expense, or corrects [expense]. Answers true when saved and false
+/// when removed.
 class _ExpenseDialog extends StatefulWidget {
-  const _ExpenseDialog();
+  const _ExpenseDialog({this.expense});
+  final Expense? expense;
 
   @override
   State<_ExpenseDialog> createState() => _ExpenseDialogState();
 }
 
 class _ExpenseDialogState extends State<_ExpenseDialog> {
-  final _amount = TextEditingController();
-  final _note = TextEditingController();
-  ExpenseCategory _category = ExpenseCategory.ingredients;
-  bool _fromVault = false;
+  late final _old = widget.expense;
+  late final _amount = TextEditingController(text: _old == null ? '' : exact(_old.amount / 100));
+  late final _note = TextEditingController(text: _old?.label);
+  late ExpenseCategory _category = _old?.category ?? ExpenseCategory.ingredients;
+  late bool _fromVault = _old?.fromVault ?? false;
+
+  Future<void> _remove(CafeStore store) async {
+    final sure = await confirmRemove(
+      context,
+      'this expense',
+      '${_old!.label}, ${peso(_old.amount)}. '
+          '${store.changesVault(_old) ? 'The cash goes back in the vault total.' : 'The vault total stays the same.'} '
+          'Stock also stays as it is.',
+    );
+    if (!sure || !mounted) return;
+    store.removeExpense(_old);
+    Navigator.pop(context, false);
+  }
 
   @override
   void dispose() {
@@ -309,11 +341,14 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
-    final amount = (int.tryParse(_amount.text) ?? 0) * 100;
-    final tooMuch = _fromVault && amount > store.cashExpected;
+    final amount = ((double.tryParse(_amount.text) ?? 0) * 100).round();
+    final inVault = _old == null || store.changesVault(_old);
+    // The old amount is already out of the vault.
+    final available = store.cashExpected + (_old?.amount ?? 0);
+    final tooMuch = _fromVault && inVault && amount > available;
     return AlertDialog(
       scrollable: true,
-      title: const Text('Add expense'),
+      title: Text(_old == null ? 'Add expense' : 'Edit expense'),
       content: SizedBox(
         width: 340,
         child: Column(
@@ -323,12 +358,12 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
             const SizedBox(height: 8),
             TextField(
               controller: _amount,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+              autofocus: _old == null,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,7}\.?\d{0,2}'))],
               decoration: InputDecoration(
                 prefixText: '₱ ',
-                errorText: tooMuch ? 'Only ${peso(store.cashExpected)} is in the vault' : null,
+                errorText: tooMuch ? 'Only ${peso(available)} is in the vault' : null,
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -336,6 +371,7 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
             const Text('Category', style: T.strong),
             const SizedBox(height: 8),
             DropdownButtonFormField<ExpenseCategory>(
+              isExpanded: true,
               initialValue: _category,
               items: [for (final c in ExpenseCategory.values) DropdownMenuItem(value: c, child: Text(c.label))],
               onChanged: (v) => setState(() => _category = v ?? _category),
@@ -345,12 +381,35 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
             const SizedBox(height: 8),
             TextField(controller: _note),
             const SizedBox(height: 6),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Paid with cash from the vault', style: T.body),
-              value: _fromVault,
-              onChanged: (v) => setState(() => _fromVault = v),
-            ),
+            if (_old == null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Paid with cash from the vault', style: T.body),
+                value: _fromVault,
+                onChanged: (v) => setState(() => _fromVault = v),
+              )
+            else ...[
+              if (_fromVault)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    inVault
+                        ? 'Paid with cash from the vault, so the vault total changes too.'
+                        : 'Paid with cash from the vault on an earlier day or before the last count. '
+                              'The vault total stays the same.',
+                    style: T.small,
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: C.red),
+                  onPressed: () => _remove(store),
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  label: const Text('Remove expense'),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -360,11 +419,14 @@ class _ExpenseDialogState extends State<_ExpenseDialog> {
           onPressed: amount > 0 && !tooMuch
               ? () {
                   final note = _note.text.trim();
-                  store.addExpense(_category, note.isEmpty ? _category.label : note, amount, fromVault: _fromVault);
+                  final label = note.isEmpty ? _category.label : note;
+                  _old == null
+                      ? store.addExpense(_category, label, amount, fromVault: _fromVault)
+                      : store.editExpense(_old, category: _category, label: label, amount: amount);
                   Navigator.pop(context, true);
                 }
               : null,
-          child: const Text('Save expense'),
+          child: Text(_old == null ? 'Save expense' : 'Save'),
         ),
       ],
     );

@@ -49,7 +49,7 @@ class ReceiptView extends StatelessWidget {
               if (order.cashier.isNotEmpty) Text('Cashier: ${order.cashier}', style: style),
               rule,
               for (final l in order.lines) ...[
-                row('${l.quantity} x ${l.item.name}', plainPeso(l.total)),
+                row('${l.quantity} x ${l.name}', plainPeso(l.total)),
                 if (l.details.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(left: 14),
@@ -64,9 +64,10 @@ class ReceiptView extends StatelessWidget {
               row('TOTAL', plainPeso(order.total), bold.copyWith(fontSize: 15)),
               if (order.isPaid)
                 row(order.method!.label, plainPeso(order.tendered))
-              else
+              else if (!order.isVoid)
                 Text('NOT YET PAID', textAlign: TextAlign.center, style: bold),
               if (order.method == PayMethod.cash) row('Change', plainPeso(order.change)),
+              if (order.isVoid) Text('VOID', textAlign: TextAlign.center, style: bold.copyWith(fontSize: 16)),
               rule,
               if (p.footer.isNotEmpty) Text(p.footer, textAlign: TextAlign.center, style: style),
               Text('Not an official receipt', textAlign: TextAlign.center, style: style),

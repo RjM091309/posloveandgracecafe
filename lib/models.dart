@@ -30,14 +30,49 @@ String peso(int centavos, {bool sign = false}) {
 /// [peso] without the sign, for receipts: the printer cannot print it.
 String plainPeso(int centavos) => peso(centavos).replaceAll('₱', '');
 
-String qty(double v) {
-  final text = v.toStringAsFixed(1);
-  return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
+/// For amounts that were worked out, such as a recipe for a bigger cup. A scale
+/// shows no more than one decimal. Use [exact] for what someone typed.
+String qty(double v) => exact(v, 1);
+
+/// Every decimal that counts, up to [decimals], for prices and amounts that are
+/// typed and saved again.
+String exact(double v, [int decimals = 2]) {
+  final text = v.toStringAsFixed(decimals);
+  return text.contains('.') ? text.replaceFirst(RegExp(r'\.?0+$'), '') : text;
+}
+
+/// A smaller difference in stock is only rounding: bigger cups use thirds of a gram.
+const crumb = .001;
+
+/// Stock after adding or taking some, without the dust that decimals leave.
+double tidy(double v) => v.abs() < crumb ? 0 : (v * 1e6).roundToDouble() / 1e6;
+
+/// Splits [discount] over amounts by their size, so what is left of each adds up
+/// to exactly what was paid.
+List<int> afterDiscount(List<int> amounts, int discount) {
+  var left = amounts.fold(0, (s, a) => s + a);
+  return [
+    for (final a in amounts)
+      () {
+        final share = left == 0 ? 0 : (discount * a / left).round();
+        discount -= share;
+        left -= a;
+        return a - share;
+      }(),
+  ];
 }
 
 String clock(DateTime t) {
   final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
   return '$h:${t.minute.toString().padLeft(2, '0')} ${t.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// How long ago [t] was, or the time itself once that says more.
+String agoText(DateTime t, DateTime now) {
+  final minutes = now.difference(t).inMinutes;
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return '$minutes min ago';
+  return t.day == now.day && minutes < 24 * 60 ? clock(t) : '${shortDate(t)}, ${clock(t)}';
 }
 
 String dateText(DateTime t) =>
@@ -62,13 +97,17 @@ enum ExpenseCategory {
 }
 
 class Expense {
-  Expense(this.category, this.label, this.amount, this.time, {String? id, this.fromVault = false}) : id = id ?? newId();
+  Expense(this.category, this.label, this.amount, this.time, {String? id, this.fromVault = false, this.by = ''})
+    : id = id ?? newId();
   final String id;
   final ExpenseCategory category;
   final String label;
   final int amount;
   final DateTime time;
   final bool fromVault;
+
+  /// Who recorded it. Empty in records from before this was kept.
+  final String by;
 
   bool isWithin(DateTime start, DateTime end) => !time.isBefore(start) && time.isBefore(end);
 }
@@ -171,7 +210,7 @@ class CupSize {
 
   double get factor => ounces / recipeOunces;
   String get volume => '${qty(ounces)} oz';
-  String get extraText => extra == 0 ? '' : '${extra < 0 ? '-' : '+'}₱${qty(extra.abs() / 100)}';
+  String get extraText => extra == 0 ? '' : '${extra < 0 ? '-' : '+'}₱${exact(extra.abs() / 100)}';
 }
 
 class MenuItem {
@@ -223,12 +262,20 @@ class OrderLine {
     this.addOns = const [],
     this.quantity = 1,
     int? basePrice,
-  }) : basePrice = basePrice ?? item.price;
+    String? name,
+    bool? isDrink,
+  }) : basePrice = basePrice ?? item.price,
+       name = name ?? item.name,
+       isDrink = isDrink ?? item.isDrink;
 
   final MenuItem item;
 
-  /// Fixed when ordered, so later price changes do not alter old orders.
+  // Fixed when ordered, so later changes to the menu do not alter old orders.
   final int basePrice;
+  final String name;
+
+  /// Comes in a cup of [size].
+  final bool isDrink;
   final CupSize size;
   final int sweetness;
   final List<AddOn> addOns;
@@ -236,7 +283,7 @@ class OrderLine {
 
   int get unitPrice =>
       basePrice +
-      (item.isDrink ? size.extra : 0) +
+      (isDrink ? size.extra : 0) +
       addOns.fold(0, (s, a) => s + a.price);
   int get total => unitPrice * quantity;
 
@@ -249,8 +296,8 @@ class OrderLine {
       addOns.every(o.addOns.contains);
 
   String get details => [
-    if (item.isDrink) '${size.label} ${size.volume}',
-    if (item.isDrink && sweetness != 100) '$sweetness% sweet',
+    if (isDrink) '${size.label} ${size.volume}',
+    if (isDrink && sweetness != 100) '$sweetness% sweet',
     ...addOns.map((a) => a.name),
   ].join(', ');
 
@@ -259,12 +306,12 @@ class OrderLine {
     final out = <String, double>{};
     void add(String id, double n) => out[id] = (out[id] ?? 0) + n * quantity;
     for (final r in item.recipe) {
-      add(r.ingredientId, item.isDrink ? r.amount * size.factor : r.amount);
+      add(r.ingredientId, isDrink ? r.amount * size.factor : r.amount);
     }
     for (final a in addOns) {
       add(a.ingredientId, a.amount);
     }
-    if (item.isDrink) add(size.cupId, 1);
+    if (isDrink) add(size.cupId, 1);
     return out;
   }
 }
@@ -286,6 +333,19 @@ enum OrderStatus {
 
   const OrderStatus(this.label);
   final String label;
+}
+
+/// An order cancelled with an owner's PIN. It stays on record but is no sale.
+class OrderVoid {
+  const OrderVoid({required this.time, required this.by, required this.reason, this.refund = 0});
+  final DateTime time;
+
+  /// The owner who allowed it.
+  final String by;
+  final String reason;
+
+  /// Cash that went back out of the vault.
+  final int refund;
 }
 
 /// Paid at once, or sent to the barista first and paid later.
@@ -320,10 +380,40 @@ class Order {
   int discount = 0;
   int tendered = 0;
 
+  /// Null unless the order was cancelled.
+  OrderVoid? voided;
+
   bool get isPaid => paidAt != null;
+  bool get isVoid => voided != null;
+
+  /// Counts in the sales.
+  bool get isSale => isPaid && !isVoid;
+  bool get isUnpaid => !isPaid && !isVoid;
+
+  /// Still to be made or handed over.
+  bool get isOpen => status != OrderStatus.done && !isVoid;
   int get subtotal => lines.fold(0, (s, l) => s + l.total);
   int get total => subtotal - discount;
   int get change => tendered - total;
+
+  /// What was paid for each menu item, by its id. Adds up to [total].
+  Map<String, int> get sold {
+    final paid = afterDiscount([for (final l in lines) l.total], discount);
+    final out = <String, int>{};
+    for (final (i, l) in lines.indexed) {
+      out[l.item.id] = (out[l.item.id] ?? 0) + paid[i];
+    }
+    return out;
+  }
+
+  /// Everything it takes from stock.
+  Map<String, double> get needs {
+    final out = <String, double>{};
+    for (final l in lines) {
+      l.needs.forEach((id, n) => out[id] = (out[id] ?? 0) + n);
+    }
+    return out;
+  }
 }
 
 enum Role {
@@ -365,7 +455,8 @@ class Staff {
 enum CashKind { opening, sale, expense, count, other }
 
 class CashMove {
-  CashMove(this.label, this.amount, this.time, {String? id, this.kind = CashKind.other}) : id = id ?? newId();
+  CashMove(this.label, this.amount, this.time, {String? id, this.kind = CashKind.other, this.by = ''})
+    : id = id ?? newId();
 
   /// The id of the order or expense it came from, or its own.
   final String id;
@@ -373,6 +464,11 @@ class CashMove {
   final String label;
   final int amount;
   final DateTime time;
+
+  /// Who recorded it. Empty for sales, and when [label] says it already.
+  final String by;
+
+  String get text => by.isEmpty ? label : '$label, by $by';
 }
 
 /// The vault on one day.
@@ -408,6 +504,9 @@ class ShopSettings {
   final methods = {PayMethod.gcash, PayMethod.card};
   bool discountOn = true;
   int discountPercent = 20;
+
+  /// Minutes without a touch before the login screen comes back. 0 is never.
+  int lockMinutes = 10;
 }
 
 /// What every receipt says, and what happens after a sale. Which printer is used

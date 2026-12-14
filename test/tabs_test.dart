@@ -22,6 +22,9 @@ class _Api implements ShopApi {
   Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to) async => (0, <CashMove>[]);
 
   @override
+  Future<List<Json>> orders(DateTime from, DateTime to) async => [];
+
+  @override
   void close() {}
 }
 
@@ -71,7 +74,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Vault'));
     await tester.pumpAndSettle();
-    expect(find.text('From the owner'), findsOneWidget);
+    expect(find.text('From the owner, by Mabot'), findsOneWidget);
     expect(find.text(peso(store.cashExpected)), findsWidgets);
   });
 

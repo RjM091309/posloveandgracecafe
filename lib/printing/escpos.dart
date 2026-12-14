@@ -21,7 +21,7 @@ Uint8List receiptBytes(Order order, PrinterSettings p) {
     ..rule();
   for (final l in order.lines) {
     out
-      ..row('${l.quantity} x ${l.item.name}', plainPeso(l.total))
+      ..row('${l.quantity} x ${l.name}', plainPeso(l.total))
       ..text(l.details, indent: 2);
   }
   out.rule();
@@ -33,10 +33,11 @@ Uint8List receiptBytes(Order order, PrinterSettings p) {
   out.row('TOTAL', plainPeso(order.total), big: true);
   if (order.isPaid) {
     out.row(order.method!.label, plainPeso(order.tendered));
-  } else {
+  } else if (!order.isVoid) {
     out.center('NOT YET PAID', big: true);
   }
   if (order.method == PayMethod.cash) out.row('Change', plainPeso(order.change));
+  if (order.isVoid) out.center('VOID', big: true);
   out
     ..rule()
     ..center(p.footer)

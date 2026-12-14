@@ -22,7 +22,7 @@ class _OrderScreenState extends State<OrderScreen> {
 
   Future<void> _pick(MenuItem item) async {
     final store = Cafe.of(context);
-    if (item.recipe.isEmpty || store.missing([OrderLine(item, size: store.baseSize)]).isNotEmpty) {
+    if (!store.canSell(item)) {
       await _explain(item);
       return;
     }
@@ -213,7 +213,7 @@ class _MenuTile extends StatelessWidget {
     final missing = store.missing([line]);
     final left = store.servingsLeft(item);
     final empty = item.recipe.isEmpty;
-    final out = empty || missing.isNotEmpty;
+    final out = !store.canSell(item);
     return RaisedCard(
       onTap: onTap,
       child: Padding(
@@ -277,7 +277,7 @@ class _CustomizeDialogState extends State<CustomizeDialog> {
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
-    final size = _chosenSize ?? store.baseSize;
+    final size = _chosenSize ?? store.sizeToSell(widget.item, withCart: true) ?? store.baseSize;
     final line = OrderLine(widget.item, size: size, sweetness: _sweetness, addOns: _addOns.toList());
     final missing = store.missingWithCart(line);
 
@@ -363,7 +363,7 @@ class _CustomizeDialogState extends State<CustomizeDialog> {
                 children: [
                   for (final a in store.addOns)
                     FilterChip(
-                      label: Text('${a.name} +₱${a.price ~/ 100}'),
+                      label: Text('${a.name} +₱${exact(a.price / 100)}'),
                       selected: _addOns.contains(a),
                       onSelected: (on) => setState(() => on ? _addOns.add(a) : _addOns.remove(a)),
                       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
@@ -434,7 +434,7 @@ class CartView extends StatelessWidget {
     final store = Cafe.of(context);
     final navigator = Navigator.of(context);
     final customer = await showDialog<String>(context: context, builder: (_) => PayLaterDialog(name: store.customer));
-    if (customer == null || !context.mounted) return;
+    if (customer == null || store.cart.isEmpty || !context.mounted) return;
     store.placeOrder(customer: customer);
     toast(context, 'Sent to the barista. $customer pays later.');
     if (inSheet) navigator.pop();
@@ -483,7 +483,7 @@ class CartView extends StatelessWidget {
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Expanded(child: Text(l.item.name, style: T.strong)),
+                                Expanded(child: Text(l.name, style: T.strong)),
                                 Text(peso(l.total), style: T.money),
                               ],
                             ),
@@ -492,15 +492,15 @@ class CartView extends StatelessWidget {
                                 Expanded(child: Text(l.details, style: T.small)),
                                 AmountStepper(
                                   label: '${l.quantity}',
-                                  what: l.item.name,
+                                  what: l.name,
                                   onMinus: () {
                                     final last = l.quantity == 1;
                                     store.decrease(l);
-                                    if (last) toast(context, '${l.item.name} taken out of the order');
+                                    if (last) toast(context, '${l.name} taken out of the order');
                                   },
                                   onPlus: () {
                                     if (!store.increase(l)) {
-                                      toast(context, 'Not enough stock for another ${l.item.name}', bad: true);
+                                      toast(context, 'Not enough stock for another ${l.name}', bad: true);
                                     }
                                   },
                                 ),

@@ -11,6 +11,7 @@ import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/gcash_qr.dart';
 import '../widgets/item_dialogs.dart';
 import '../widgets/receipt.dart';
 import '../widgets/staff_dialog.dart';
@@ -514,12 +515,14 @@ class _Payment extends StatelessWidget {
           title: 'Ways to pay',
           children: [
             const _Toggle('Cash', true, null, note: 'Always accepted'),
-            for (final m in [PayMethod.gcash, PayMethod.card])
+            for (final m in [PayMethod.gcash, PayMethod.card]) ...[
               _Toggle(
                 m.label,
                 s.methods.contains(m),
                 (v) => store.updateSettings((s) => v ? s.methods.add(m) : s.methods.remove(m)),
               ),
+              if (m == PayMethod.gcash && s.methods.contains(m)) const GcashQrSetting(),
+            ],
           ],
         ),
         _Card(
@@ -580,7 +583,7 @@ class _AddOns extends StatelessWidget {
                     children: [
                       Text(a.name, style: T.strong),
                       Text(
-                        '${store.ingredient(a.ingredientId).name}, ${qty(a.amount)} ${store.ingredient(a.ingredientId).unit}',
+                        '${store.ingredient(a.ingredientId).name}, ${exact(a.amount)} ${store.ingredient(a.ingredientId).unit}',
                         style: T.small,
                       ),
                     ],
@@ -722,7 +725,32 @@ class _Staff extends StatelessWidget {
       context: context,
       builder: (_) => StaffDialog(staff: old),
     );
-    return _Card(
+    final lock = _Card(
+      title: 'Lock by itself',
+      children: [
+        const Text(
+          'Goes back to the login screen when nobody touches the tablet for this long. An unfinished order stays.',
+          style: T.small,
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<int>(
+            showSelectedIcon: false,
+            segments: [
+              for (final m in {0, 5, 10, 30, store.settings.lockMinutes})
+                ButtonSegment(value: m, label: Text(m == 0 ? 'Never' : '$m min')),
+            ],
+            selected: {store.settings.lockMinutes},
+            onSelectionChanged: (s) {
+              store.updateSettings((x) => x.lockMinutes = s.first);
+              toast(context, s.first == 0 ? 'The tablet stays open' : 'Locks after ${s.first} minutes');
+            },
+          ),
+        ),
+      ],
+    );
+    final people = _Card(
       title: 'Who can log in',
       children: [
         for (final s in store.staff)
@@ -771,6 +799,7 @@ class _Staff extends StatelessWidget {
         ),
       ],
     );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [people, lock]);
   }
 }
 

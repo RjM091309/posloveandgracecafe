@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
-import '../widgets/receipt.dart';
+import '../widgets/order_dialogs.dart';
 import '../widgets/vault_cash.dart';
 import 'checkout_dialog.dart';
 
@@ -24,12 +26,28 @@ class _QueueScreenState extends State<QueueScreen> {
   /// Served orders pile up through the day, so only the newest show at first.
   static const _shortList = 24;
   bool _allServed = false;
+  late final Timer _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    // Keeps the minutes on the tickets right while nothing else changes.
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (Visibility.of(context)) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
-    final open = store.orders.where((o) => o.status != OrderStatus.done).toList().reversed.toList();
-    final served = store.orders.where((o) => o.status == OrderStatus.done).toList();
+    final open = store.orders.where((o) => o.isOpen).toList().reversed.toList();
+    final served = store.orders.where((o) => o.status == OrderStatus.done && !o.isVoid).toList();
     final unpaid = store.unpaidOrders.reversed.toList();
     final (shown, empty) = switch (_view) {
       _View.toMake => (open, 'All caught up. New orders appear here.'),
@@ -51,6 +69,7 @@ class _QueueScreenState extends State<QueueScreen> {
           selected: {_view},
           onSelectionChanged: (s) => setState(() => _view = s.first),
         ),
+        OutlinedButton(onPressed: () => showPastOrders(context), child: const Text('Past orders')),
       ],
       child: shown.isEmpty
           ? Center(child: Text(empty, style: T.small))
@@ -117,13 +136,13 @@ class _Ticket extends StatelessWidget {
       context,
       title: ready ? 'Is order $number ready?' : 'Was order $number served?',
       text: ready
-          ? [for (final l in order.lines) '${l.quantity} x ${l.item.name}'].join('\n')
+          ? [for (final l in order.lines) '${l.quantity} x ${l.name}'].join('\n')
           : order.isPaid
           ? 'It moves to Served.'
           : 'It moves to Served, but ${peso(order.total)} is still unpaid. You can find it under Unpaid.',
       action: ready ? 'Mark ready' : 'Mark served',
     );
-    if (!sure || order.status != from) return;
+    if (!sure || order.status != from || order.isVoid) return;
     store.advance(order);
     if (context.mounted) toast(context, 'Order $number ${ready ? 'is ready' : 'served'}');
   }
@@ -131,7 +150,6 @@ class _Ticket extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = Cafe.of(context);
-    final minutes = DateTime.now().difference(order.time).inMinutes;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -143,7 +161,7 @@ class _Ticket extends StatelessWidget {
               order.status == OrderStatus.preparing ? Tag.warn(order.status.label) : Tag(order.status.label),
             ],
           ),
-          Text(minutes < 1 ? 'Just now' : '$minutes min ago', style: T.small),
+          Text(agoText(order.time, DateTime.now()), style: T.small),
           if (order.customer.isNotEmpty) Text(order.customer, style: T.heading),
           const Divider(height: 24),
           for (final l in order.lines)
@@ -152,9 +170,9 @@ class _Ticket extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${l.quantity} x ${l.item.name}', style: T.strong),
+                  Text('${l.quantity} x ${l.name}', style: T.strong),
                   if (l.details.isNotEmpty) Text(l.details, style: T.small.copyWith(color: C.ink)),
-                  if (l.item.isDrink && order.status == OrderStatus.preparing) ...[
+                  if (l.isDrink && order.status == OrderStatus.preparing) ...[
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
@@ -171,14 +189,7 @@ class _Ticket extends StatelessWidget {
           Row(
             children: [
               OutlinedButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) => Dialog(
-                    backgroundColor: Colors.transparent,
-                    elevation: 0,
-                    child: SingleChildScrollView(child: Center(child: ReceiptView(order))),
-                  ),
-                ),
+                onPressed: () => showOrder(context, order),
                 child: Text(order.isPaid ? 'Receipt' : 'Bill'),
               ),
               if (order.status != OrderStatus.done) ...[

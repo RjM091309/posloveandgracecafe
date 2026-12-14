@@ -5,6 +5,7 @@ import '../printing/printer_link.dart';
 import '../store.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/gcash_qr.dart';
 import '../widgets/receipt.dart';
 
 /// Two steps: take payment, then show change and the receipt. Charges the cart,
@@ -23,6 +24,9 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
 
   /// Whole pesos typed on the keypad.
   int _cash = 0;
+
+  /// True when [_cash] came from a button, so the next digit starts over.
+  bool _quick = false;
   Order? _paid;
 
   bool _printing = false;
@@ -110,7 +114,7 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
         const Text('Amount due', style: T.small),
         Text(peso(total), style: T.bigMoney),
         const SizedBox(height: 12),
-        for (final l in lines) MoneyRow('${l.quantity} x ${l.item.name}', peso(l.total)),
+        for (final l in lines) MoneyRow('${l.quantity} x ${l.name}', peso(l.total)),
         if (_discounted) MoneyRow('Senior/PWD ${store.settings.discountPercent}%', peso(-discount)),
         const Divider(height: 24),
         if (store.settings.discountOn)
@@ -158,7 +162,10 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
                 children: [
                   for (final q in quick)
                     OutlinedButton(
-                      onPressed: () => setState(() => _cash = q),
+                      onPressed: () => setState(() {
+                        _cash = q;
+                        _quick = true;
+                      }),
                       child: Text(q == exact ? 'Exact' : '₱$q'),
                     ),
                 ],
@@ -166,10 +173,14 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
               const SizedBox(height: 12),
               _Keypad(
                 onDigits: (d) => setState(() {
-                  final next = int.parse('$_cash$d');
+                  final next = int.parse(_quick ? d : '$_cash$d');
                   if (next <= 999999) _cash = next;
+                  _quick = false;
                 }),
-                onBack: () => setState(() => _cash ~/= 10),
+                onBack: () => setState(() {
+                  _cash = _quick ? 0 : _cash ~/ 10;
+                  _quick = false;
+                }),
               ),
             ],
           )
@@ -178,12 +189,19 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
             decoration: BoxDecoration(color: C.sunken, borderRadius: BorderRadius.circular(4)),
             child: Column(
               children: [
-                Icon(_method.icon, size: _method == PayMethod.gcash ? 140 : 88, color: C.ink),
+                if (_method == PayMethod.gcash && store.gcashQr != null)
+                  GcashQr(store.gcashQr!)
+                else
+                  // Not a QR code: a customer would try to scan it.
+                  Icon(_method == PayMethod.gcash ? Icons.phone_android : _method.icon, size: 88, color: C.ink),
                 const SizedBox(height: 12),
                 Text(
-                  _method == PayMethod.gcash
-                      ? 'Your shop\'s GCash QR goes here. Confirm once the payment arrives.'
-                      : 'Charge the card on the terminal, then confirm here.',
+                  _method == PayMethod.card
+                      ? 'Charge the card on the terminal, then confirm here.'
+                      : store.gcashQr != null
+                      ? 'The customer scans this. Confirm once the payment arrives. Tap the QR to make it bigger.'
+                      : 'The customer scans the shop\'s printed GCash QR. Confirm once the payment arrives.\n\n'
+                            'An owner can add the QR in Settings, under Payment, to show it here.',
                   textAlign: TextAlign.center,
                   style: T.small,
                 ),
@@ -210,8 +228,10 @@ class _CheckoutDialogState extends State<CheckoutDialog> {
         const SizedBox(height: 20),
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
-          onPressed: enough
+          onPressed: enough && lines.isNotEmpty
               ? () {
+                  // A second, very quick tap would sell an empty order.
+                  if (_paid != null) return;
                   final order = widget.order ?? store.placeOrder();
                   store.payOrder(order, method: _method, discount: discount, tendered: tendered);
                   setState(() => _paid = order);

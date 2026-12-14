@@ -45,6 +45,9 @@ class LocalDb implements ShopApi {
     'staff': 'staff',
   };
 
+  /// What can be replaced or deleted by its id alone.
+  static const _byId = {..._lists, 'expenses': 'expenses', 'cash-moves': 'cashMoves', 'files': 'files'};
+
   /// Every record is one row. `at`, `paid_at`, `amount` and `open` only repeat
   /// parts of the JSON that are searched or added up. For an order, `amount`
   /// is its number.
@@ -104,7 +107,7 @@ class LocalDb implements ShopApi {
       'at': _ms(j['time']),
       'paid_at': _ms(payment?['paidAt']),
       'amount': kind == 'orders' ? j['number'] : (j['amount'] as num?)?.round(),
-      'open': kind == 'orders' && (payment == null || j['status'] != 'done') ? 1 : 0,
+      'open': kind == 'orders' && j['void'] == null && (payment == null || j['status'] != 'done') ? 1 : 0,
       'json': jsonEncode(j),
     };
   }
@@ -169,7 +172,14 @@ class LocalDb implements ShopApi {
       'expenses': await _find(db, 'expenses', 'at >= ?', [from]),
       'dailySales': _dailySales(await _find(db, 'orders', 'paid_at >= ? AND paid_at < ?', [from, start])),
       'settings': await _get(db, 'settings', 'shop') ?? <String, dynamic>{},
+      'gcashQr': (await _get(db, 'files', 'gcash-qr'))?['data'],
     });
+  });
+
+  @override
+  Future<List<Json>> orders(DateTime from, DateTime to) => _guard((db) {
+    final span = [from.millisecondsSinceEpoch, to.millisecondsSinceEpoch];
+    return _find(db, 'orders', '(at >= ? AND at < ?) OR (paid_at >= ? AND paid_at < ?)', [...span, ...span]);
   });
 
   @override
@@ -181,22 +191,16 @@ class LocalDb implements ShopApi {
     );
   });
 
-  /// Money received per menu item per day. A discount is shared by the lines
-  /// so that each day adds up to what was paid.
+  /// Money received per menu item per day.
   static List<Json> _dailySales(List<Json> orders) {
     final days = <String, Map<String, int>>{};
-    for (final o in orders) {
+    for (final o in orders.where((o) => o['void'] == null)) {
       final payment = o['payment'] as Json;
       final lines = (o['lines'] as List).cast<Json>();
       final day = days.putIfAbsent(dayText(DateTime.parse(payment['paidAt'] as String).toLocal()), () => {});
-      var discount = payment['discount'] as int;
-      var left = lines.fold(0, (s, l) => s + (l['total'] as int));
-      for (final l in lines) {
-        final total = l['total'] as int;
-        final share = left == 0 ? 0 : (discount * total / left).round();
-        discount -= share;
-        left -= total;
-        day.update(l['itemId'] as String, (v) => v + total - share, ifAbsent: () => total - share);
+      final paid = afterDiscount([for (final l in lines) l['total'] as int], payment['discount'] as int);
+      for (final (i, l) in lines.indexed) {
+        day.update(l['itemId'] as String, (v) => v + paid[i], ifAbsent: () => paid[i]);
       }
     }
     return [
@@ -267,8 +271,8 @@ class LocalDb implements ShopApi {
   static Future<Json> _apply(Transaction t, Change c) async {
     final body = c.body ?? {};
     final [first, ...rest] = c.path.split('/').where((s) => s.isNotEmpty).toList();
-    final list = _lists[first];
-    if (list != null) {
+    final list = _byId[first];
+    if (list != null && rest.length == 1) {
       final id = rest.single;
       if (c.method == 'DELETE') {
         await t.delete('records', where: 'kind = ? AND id = ?', whereArgs: [list, id]);
@@ -284,6 +288,24 @@ class LocalDb implements ShopApi {
         await _put(t, 'orders', {...body}..remove('stockUsed'));
         for (final e in (body['stockUsed'] as Map).entries) {
           await _addStock(t, e.key as String, -(e.value as num));
+        }
+      case ('POST', 'orders', [final id, 'void']):
+        final order = await _get(t, 'orders', id);
+        if (order == null) throw const ApiException('This order was not saved, so it cannot be voided.');
+        if (order['void'] != null) return {};
+        await _put(t, 'orders', {...order, 'void': {...body}..remove('stockBack')});
+        for (final e in (body['stockBack'] as Map).entries) {
+          await _addStock(t, e.key as String, e.value as num);
+        }
+        if (body['refund'] != 0) {
+          await _put(t, 'cashMoves', {
+            'id': 'void-$id',
+            'kind': 'sale',
+            'label': 'Refund for order #${order['number']}',
+            'amount': -(body['refund'] as int),
+            'time': body['time'],
+            'by': body['by'],
+          });
         }
       case ('POST', 'orders', [final id, 'payment']):
         final order = await _get(t, 'orders', id);
@@ -323,7 +345,7 @@ class LocalDb implements ShopApi {
   static Future<void> _addStock(Transaction t, String id, num amount, {num? unitCost}) async {
     final i = await _get(t, 'ingredients', id);
     if (i == null) return;
-    final stock = (i['stock'] as num) + amount;
+    final stock = tidy(((i['stock'] as num) + amount).toDouble());
     await _put(t, 'ingredients', {
       ...i,
       'stock': stock,
@@ -341,6 +363,7 @@ class LocalDb implements ShopApi {
       'label': expense['label'],
       'amount': -(expense['amount'] as int),
       'time': expense['time'],
+      'by': expense['by'],
     });
   }
 

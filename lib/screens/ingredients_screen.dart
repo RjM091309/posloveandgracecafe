@@ -257,7 +257,8 @@ class _RestockDialogState extends State<_RestockDialog> {
   }
 
   /// Costs per ml or gram are often below a centavo, so show more decimals.
-  String _perUnit(double centavos) => '₱${(centavos / 100).toStringAsFixed(centavos < 1000 ? 3 : 2)}';
+  String _perUnit(double centavos) =>
+      '₱${(centavos / 100).toStringAsFixed(centavos > 0 && centavos < 10 ? 4 : (centavos < 1000 ? 3 : 2))}';
 
   @override
   Widget build(BuildContext context) {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -45,20 +46,28 @@ class CafeStore extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Replaces everything with what is saved.
-  Future<void> reload() async {
+  /// Replaces everything with what is saved. The current order is dropped
+  /// unless [keepCart] is set.
+  Future<void> reload({bool keepCart = false}) async {
     if (loading) return;
     loading = true;
     loadError = null;
     _changed();
     try {
       final now = clock();
-      _use(await api!.load(now));
+      final saved = await api!.load(now);
+      final kept = keepCart ? [...cart] : const <OrderLine>[];
+      _use(saved);
+      if (kept.isEmpty) customer = '';
+      kept.forEach(_putBack);
       _day = DateTime(now.year, now.month, now.day);
       outbox!.refused.clear();
       ready = true;
     } on ApiException catch (e) {
       loadError = e.message;
+    } catch (e) {
+      // Such as a record the app cannot read. Say so instead of loading forever.
+      loadError = 'The records could not be opened. $e';
     }
     loading = false;
     _changed();
@@ -67,12 +76,36 @@ class CafeStore extends ChangeNotifier {
   DateTime? _day;
 
   /// Starts the new day when the app was left open overnight: yesterday's
-  /// closing cash becomes today's opening cash.
+  /// closing cash becomes today's opening cash. An unfinished order stays.
   void checkDay() {
     final now = clock();
-    final idle = outbox != null && outbox!.waiting.isEmpty && outbox!.refused.isEmpty && cart.isEmpty;
-    if (ready && idle && _day != DateTime(now.year, now.month, now.day)) reload();
+    final idle = outbox != null && outbox!.waiting.isEmpty && outbox!.refused.isEmpty;
+    if (ready && idle && _day != DateTime(now.year, now.month, now.day)) reload(keepCart: true);
   }
+
+  /// Puts a line from before a reload in the cart again, using what was just
+  /// loaded. Left out when its item or size is gone.
+  void _putBack(OrderLine l) {
+    final item = menu.where((m) => m.id == l.item.id).firstOrNull;
+    final size = l.isDrink ? sizes.where((s) => s.cupId == l.size.cupId).firstOrNull : l.size;
+    if (item == null || size == null) return;
+    cart.add(
+      OrderLine(
+        item,
+        name: l.name,
+        isDrink: l.isDrink,
+        basePrice: l.basePrice,
+        size: size,
+        sweetness: l.sweetness,
+        addOns: [for (final a in l.addOns) addOns.where((b) => b.id == a.id).firstOrNull ?? a],
+        quantity: l.quantity,
+      ),
+    );
+  }
+
+  /// Changes that are not saved and may be lost when the app closes. Zero while
+  /// things are still going through normally.
+  int get unsaved => outbox == null ? 0 : outbox!.refused.length + (outbox!.error == null ? 0 : outbox!.waiting.length);
 
   void _use(ShopData d) {
     void fill<T>(List<T> list, List<T> from) => list
@@ -90,6 +123,7 @@ class CafeStore extends ChangeNotifier {
       ..addAll(d.dailySales);
     settings = d.settings;
     printer = d.printer;
+    gcashQr = d.gcashQr;
     _lastNumber = d.lastOrderNumber;
     fill(staff, d.staff);
     user = staff.where((s) => s.id == user?.id).firstOrNull;
@@ -112,6 +146,7 @@ class CafeStore extends ChangeNotifier {
     printer: printer,
     staff: staff,
     lastOrderNumber: _lastNumber,
+    gcashQr: gcashQr,
   );
 
   void _send(String method, String path, Json? body, String label, {void Function(Json reply)? onReply}) =>
@@ -195,6 +230,9 @@ class CafeStore extends ChangeNotifier {
   var printer = PrinterSettings();
   var settings = ShopSettings();
 
+  /// Shown at payment for the customer to scan. A PNG picture, or null.
+  Uint8List? gcashQr;
+
   /// Smallest first, never empty.
   final sizes = <CupSize>[CupSize.regular, CupSize.large];
 
@@ -204,7 +242,7 @@ class CafeStore extends ChangeNotifier {
   /// Newest first.
   final expenses = <Expense>[];
 
-  /// Sales in centavos per menu item for days before today.
+  /// Sales in centavos per menu item for days before today, after discounts.
   final pastSales = <DateTime, Map<String, int>>{};
 
   /// Past orders can name an ingredient that has since been removed.
@@ -221,9 +259,20 @@ class CafeStore extends ChangeNotifier {
     }
     return [
       for (final e in need.entries)
-        if (ingredient(e.key).stock < e.value) ingredient(e.key),
+        if (ingredient(e.key).stock + crumb < e.value) ingredient(e.key),
     ];
   }
+
+  /// The size to offer first for [item]: the usual one, or another when its cup
+  /// or an ingredient has run out. Null when no size can be made.
+  CupSize? sizeToSell(MenuItem item, {bool withCart = false}) {
+    for (final s in item.isDrink ? [baseSize, ...sizes] : [baseSize]) {
+      if (missing([if (withCart) ...cart, OrderLine(item, size: s)]).isEmpty) return s;
+    }
+    return null;
+  }
+
+  bool canSell(MenuItem item) => item.recipe.isNotEmpty && sizeToSell(item) != null;
 
   /// Ingredients and cups that something on the menu needs.
   Set<Ingredient> get _needed => {
@@ -250,16 +299,21 @@ class CafeStore extends ChangeNotifier {
   /// How much more of each ingredient one regular serving of [item] needs.
   Map<Ingredient, double> shortFor(MenuItem item) => {
     for (final e in OrderLine(item, size: baseSize).needs.entries)
-      if (ingredient(e.key).stock < e.value) ingredient(e.key): e.value - ingredient(e.key).stock,
+      if (ingredient(e.key).stock + crumb < e.value) ingredient(e.key): e.value - ingredient(e.key).stock,
   };
 
   /// What would run short if [line] joined the current cart.
   List<Ingredient> missingWithCart(OrderLine line) => missing([...cart, line]);
 
-  /// How many regular servings current stock can make.
-  int servingsLeft(MenuItem item) => item.recipe.isEmpty
-      ? 0
-      : OrderLine(item, size: baseSize).needs.entries.map((e) => ingredient(e.key).stock ~/ e.value).fold(9999, math.min);
+  /// How many servings current stock can make, in the size that gives the most.
+  int servingsLeft(MenuItem item) {
+    if (item.recipe.isEmpty) return 0;
+    int of(CupSize s) => OrderLine(
+      item,
+      size: s,
+    ).needs.entries.map((e) => (ingredient(e.key).stock + crumb) ~/ e.value).fold(9999, math.min);
+    return item.isDrink ? sizes.map(of).fold(0, math.max) : of(baseSize);
+  }
 
   double costOf(MenuItem item) => OrderLine(item, size: baseSize).needs.entries.fold(
     0,
@@ -270,7 +324,7 @@ class CafeStore extends ChangeNotifier {
   /// the ingredient's cost, so recipe costs follow the latest purchase.
   /// Without [paid], the last known cost is used.
   void restock(Ingredient i, double amount, {int? paid, bool fromVault = false}) {
-    i.stock += amount;
+    i.stock = tidy(i.stock + amount);
     i.full = math.max(i.full, i.stock);
     if (paid != null && paid > 0) i.unitCost = paid / amount;
     final expense = Expense(
@@ -279,6 +333,7 @@ class CafeStore extends ChangeNotifier {
       paid ?? (i.unitCost * amount).round(),
       DateTime.now(),
       fromVault: fromVault,
+      by: _user,
     );
     _record(expense);
     _send('POST', '/restocks', {
@@ -472,15 +527,10 @@ class CafeStore extends ChangeNotifier {
       lines: List.of(cart),
       time: DateTime.now(),
       customer: (customer ?? this.customer).trim(),
-      cashier: user?.name ?? '',
+      cashier: _user,
     );
-    final used = <String, double>{};
-    for (final l in order.lines) {
-      l.needs.forEach((id, n) {
-        ingredient(id).stock -= n;
-        used[id] = (used[id] ?? 0) + n;
-      });
-    }
+    final used = order.needs;
+    used.forEach(_useStock);
     orders.insert(0, order);
     cart.clear();
     this.customer = '';
@@ -489,6 +539,11 @@ class CafeStore extends ChangeNotifier {
     });
     notifyListeners();
     return order;
+  }
+
+  void _useStock(String id, double amount) {
+    final i = ingredient(id);
+    i.stock = tidy(i.stock - amount);
   }
 
   void _renumber(Order o, int number) {
@@ -502,7 +557,7 @@ class CafeStore extends ChangeNotifier {
       CashMove('Order #${o.number}', o.total, o.paidAt!, id: o.id, kind: CashKind.sale);
 
   void payOrder(Order o, {required PayMethod method, required int discount, required int tendered, DateTime? at}) {
-    if (o.isPaid) return;
+    if (o.isPaid || o.isVoid) return;
     o
       ..paidAt = at ?? DateTime.now()
       ..method = method
@@ -515,7 +570,50 @@ class CafeStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<Order> get unpaidOrders => [for (final o in orders) if (!o.isPaid) o];
+  List<Order> get unpaidOrders => [for (final o in orders) if (o.isUnpaid) o];
+
+  /// The cash that has to come out of the vault when [o] is voided. Cash that
+  /// was recorded is always taken out again; for GCash and card only when the
+  /// customer gets it back [inCash].
+  int refundFor(Order o, {bool inCash = false}) =>
+      o.isPaid && (inCash || o.method == PayMethod.cash) ? o.total : 0;
+
+  /// Cancels an order for good. It stays on record, but no longer counts as a
+  /// sale. With [putBack] its ingredients return to stock.
+  void voidOrder(Order o, {required Staff by, required String reason, bool putBack = false, bool inCash = false}) {
+    if (o.isVoid) return;
+    final refund = refundFor(o, inCash: inCash);
+    final past = o.isPaid ? pastSales[_dayOf(o.paidAt!)] : null;
+    if (past != null) o.sold.forEach((id, amount) => past[id] = (past[id] ?? 0) - amount);
+    final v = o.voided = OrderVoid(time: DateTime.now(), by: by.name, reason: reason, refund: refund);
+    final back = putBack ? o.needs : const <String, double>{};
+    back.forEach((id, n) => _useStock(id, -n));
+    if (refund != 0) {
+      cashMoves.insert(
+        0,
+        CashMove('Refund for order #${o.number}', -refund, v.time, id: 'void-${o.id}', kind: CashKind.sale, by: by.name),
+      );
+    }
+    _send('POST', '/orders/${o.id}/void', {...voidToJson(v), 'stockBack': back}, 'Void of #${o.number}');
+    notifyListeners();
+  }
+
+  /// Orders placed or paid on [day], newest first.
+  Future<List<Order>> ordersOn(DateTime day) async {
+    final from = _dayOf(day), to = DateTime(day.year, day.month, day.day + 1);
+    // The ones in memory first: they also have changes that are still on their way.
+    final here = {
+      for (final o in orders)
+        if (_within(o.time, from, to) || (o.isPaid && _within(o.paidAt!, from, to))) o.id: o,
+    };
+    final items = {for (final m in allItems) m.id: m};
+    final saved = api == null ? const <Json>[] : await api!.orders(from, to);
+    return [
+      ...here.values,
+      for (final j in saved)
+        if (!here.containsKey(j['id'])) orderFromJson(j, items),
+    ]..sort((a, b) => b.number.compareTo(a.number));
+  }
 
   void advance(Order o) {
     final next = math.min(o.status.index + 1, OrderStatus.values.length - 1);
@@ -544,10 +642,11 @@ class CafeStore extends ChangeNotifier {
     moveCash('Start day${_by()}', added, kind: CashKind.opening);
   }
 
-  String _by() => user == null ? '' : ' by ${user!.name}';
+  String get _user => user?.name ?? '';
+  String _by() => user == null ? '' : ' by $_user';
 
   void moveCash(String label, int amount, {CashKind kind = CashKind.other}) {
-    final move = CashMove(label, amount, DateTime.now(), kind: kind);
+    final move = CashMove(label, amount, DateTime.now(), kind: kind, by: kind == CashKind.other ? _user : '');
     cashMoves.insert(0, move);
     _send('POST', '/cash-moves', cashMoveToJson(move), label);
     notifyListeners();
@@ -599,7 +698,7 @@ class CafeStore extends ChangeNotifier {
   }
 
   void addExpense(ExpenseCategory category, String label, int amount, {bool fromVault = false}) {
-    final expense = Expense(category, label, amount, DateTime.now(), fromVault: fromVault);
+    final expense = Expense(category, label, amount, DateTime.now(), fromVault: fromVault, by: _user);
     _record(expense);
     _send('POST', '/expenses', expenseToJson(expense), label);
     notifyListeners();
@@ -607,22 +706,64 @@ class CafeStore extends ChangeNotifier {
 
   void _record(Expense e) {
     expenses.insert(0, e);
-    if (e.fromVault) cashMoves.insert(0, CashMove(e.label, -e.amount, e.time, id: e.id, kind: CashKind.expense));
+    if (e.fromVault) cashMoves.insert(0, _expenseMove(e));
+  }
+
+  CashMove _expenseMove(Expense e) =>
+      CashMove(e.label, -e.amount, e.time, id: e.id, kind: CashKind.expense, by: e.by);
+
+  /// Where today's vault still has [e], or -1. Once the cash was counted the
+  /// total follows the real cash, so correcting the expense must not move it.
+  int _moveOf(Expense e) {
+    final at = e.fromVault ? cashMoves.indexWhere((m) => m.id == e.id) : -1;
+    return cashMoves.take(math.max(at, 0)).any((m) => m.kind == CashKind.count) ? -1 : at;
+  }
+
+  /// True when correcting or removing [e] also changes the vault total.
+  bool changesVault(Expense e) => _moveOf(e) >= 0;
+
+  /// Corrects an expense. When it was paid stays the same.
+  void editExpense(Expense old, {required ExpenseCategory category, required String label, required int amount}) {
+    final at = expenses.indexOf(old);
+    if (at < 0) return;
+    final moved = _moveOf(old);
+    final e = Expense(category, label, amount, old.time, id: old.id, fromVault: old.fromVault, by: old.by);
+    expenses[at] = e;
+    _send('PUT', '/expenses/${e.id}', expenseToJson(e), label);
+    if (moved >= 0) {
+      final move = cashMoves[moved] = _expenseMove(e);
+      _send('PUT', '/cash-moves/${move.id}', cashMoveToJson(move), label);
+    }
+    notifyListeners();
+  }
+
+  void removeExpense(Expense e) {
+    final moved = _moveOf(e);
+    if (!expenses.remove(e)) return;
+    _send('DELETE', '/expenses/${e.id}', null, e.label);
+    if (moved >= 0) {
+      cashMoves.removeAt(moved);
+      _send('DELETE', '/cash-moves/${e.id}', null, e.label);
+    }
+    notifyListeners();
   }
 
   // Analytics
 
   static bool _within(DateTime t, DateTime start, DateTime end) => !t.isBefore(start) && t.isBefore(end);
+  static DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+
+  /// Orders paid in this time that [pastSales] does not have yet. One paid on
+  /// an earlier day stays in [orders] until it is served, but is counted there.
+  Iterable<Order> _newSales(DateTime start, DateTime end) =>
+      orders.where((o) => o.isSale && _within(o.paidAt!, start, end) && !pastSales.containsKey(_dayOf(o.paidAt!)));
 
   int salesBetween(DateTime start, DateTime end) {
     var sum = 0;
     pastSales.forEach((day, items) {
       if (_within(day, start, end)) items.forEach((_, amount) => sum += amount);
     });
-    for (final o in orders) {
-      if (o.isPaid && _within(o.paidAt!, start, end)) sum += o.total;
-    }
-    return sum;
+    return _newSales(start, end).fold(sum, (s, o) => s + o.total);
   }
 
   int expensesBetween(DateTime start, DateTime end) =>
@@ -636,16 +777,14 @@ class CafeStore extends ChangeNotifier {
     return [for (final e in sums.entries) (e.key, e.value)]..sort((a, b) => b.$2.compareTo(a.$2));
   }
 
-  /// Menu items by sales, before order discounts.
+  /// Menu items by sales, after discounts.
   List<(MenuItem, int)> topSellers(DateTime start, DateTime end) {
     final sums = {for (final m in allItems) m.id: 0};
     pastSales.forEach((day, items) {
       if (_within(day, start, end)) items.forEach((id, amount) => sums[id] = (sums[id] ?? 0) + amount);
     });
-    for (final o in orders.where((o) => o.isPaid && _within(o.paidAt!, start, end))) {
-      for (final l in o.lines) {
-        sums[l.item.id] = (sums[l.item.id] ?? 0) + l.total;
-      }
+    for (final o in _newSales(start, end)) {
+      o.sold.forEach((id, amount) => sums[id] = (sums[id] ?? 0) + amount);
     }
     return [for (final m in allItems) (m, sums[m.id]!)]..sort((a, b) => b.$2.compareTo(a.$2));
   }
@@ -673,6 +812,16 @@ class CafeStore extends ChangeNotifier {
           }(),
       ],
     };
+  }
+
+  /// Keeps the shop's GCash QR, a PNG picture, or takes it away.
+  void setGcashQr(Uint8List? png) {
+    gcashQr = png;
+    const path = '/files/gcash-qr';
+    png == null
+        ? _send('DELETE', path, null, 'GCash QR')
+        : _send('PUT', path, {'id': 'gcash-qr', 'data': base64Encode(png)}, 'GCash QR');
+    notifyListeners();
   }
 
   void updateSettings(void Function(ShopSettings s) change) {
@@ -719,7 +868,7 @@ class CafeStore extends ChangeNotifier {
   void removeSize(CupSize size) {
     if (sizes.length == 1) return;
     sizes.remove(size);
-    cart.removeWhere((l) => l.item.isDrink && l.size.cupId == size.cupId);
+    cart.removeWhere((l) => l.isDrink && l.size.cupId == size.cupId);
     ingredients.removeWhere((i) => i.id == size.cupId);
     _send('DELETE', '/cup-sizes/${size.cupId}', null, '${size.label} size');
     _send('DELETE', '/ingredients/${size.cupId}', null, '${size.label} cups');
@@ -813,9 +962,32 @@ class CafeStore extends ChangeNotifier {
     return right;
   }
 
+  /// The owner whose PIN this is, or null. For what only an owner may allow
+  /// while someone else is logged in.
+  Staff? ownerWith(String pin) {
+    if (lockedFor > 0) return null;
+    final owner = staff.where((s) => s.role == Role.owner && s.checks(pin)).firstOrNull;
+    return _allow(owner != null) ? owner : null;
+  }
+
+  DateTime? _lastTouch;
+
+  /// Someone is using the tablet.
+  void touched() => _lastTouch = clock();
+
+  /// True when the tablet was left alone long enough to lock it.
+  bool get leftAlone {
+    final since = _lastTouch;
+    return user != null &&
+        settings.lockMinutes > 0 &&
+        since != null &&
+        clock().difference(since).inMinutes >= settings.lockMinutes;
+  }
+
   bool logIn(Staff s, String pin) {
     if (lockedFor > 0 || !_allow(s.checks(pin))) return false;
     user = s;
+    touched();
     notifyListeners();
     return true;
   }

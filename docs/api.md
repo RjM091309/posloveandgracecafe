@@ -46,13 +46,14 @@ where a day starts and ends.
 | `menuItems` | All, including those with `removed: true` (past sales need their names) |
 | `cupSizes` | All. If there are none, the app creates a Regular 12 oz size |
 | `addOns` | All |
-| `orders` | Placed today, or paid today, or not paid yet, or not yet `done` |
+| `orders` | Placed today, or paid today, or not paid yet, or not yet `done`. A voided one only when placed or paid today |
 | `cashMoves` | Today's, plus one of kind `opening`: the vault total at the end of the day before |
 | `expenses` | From the first day of the month five months ago until now |
-| `dailySales` | Same span, **not including today**: money received per menu item per day, by day of payment, after discounts |
+| `dailySales` | Same span, **not including today**: money received per menu item per day, by day of payment, after discounts. Without voided orders |
 | `staff` | All |
 | `lastOrderNumber` | The highest order number so far, whatever the day |
 | `settings` | The last `PUT /settings`, or `{}` |
+| `gcashQr` | The `data` of the last `PUT /files/gcash-qr`. Leave it out when there is none |
 
 Order of the lists does not matter, except that ingredients, menu items and
 add-ons show in the order sent. Keep the order they were created in.
@@ -63,6 +64,13 @@ For the cash history. `from` is included and `to` is not. Send only saved moves,
 without the computed opening one. `before` is the sum of every move before `from`.
 
 `{"before": 200000, "cashMoves": [...]}`
+
+## GET /orders?from=2026-11-12T16:00:00.000Z&to=2026-11-13T16:00:00.000Z
+
+For the list of past orders. Every order placed or paid in that time, also the
+voided ones. `from` is included and `to` is not.
+
+`{"orders": [...]}`
 
 ## Writes
 
@@ -80,9 +88,16 @@ without the computed opening one. `before` is the sum of every move before `from
 | `POST /orders` | Order, plus `stockUsed` | Save, and subtract every `stockUsed` amount from stock |
 | `POST /orders/{id}/payment` | Payment | Mark as paid. When `method` is `cash`, add a cash move: kind `sale`, the order's id, label `Order #1045`, amount `total` |
 | `PUT /orders/{id}/status` | `{"status": "ready"}` | Save |
+| `POST /orders/{id}/void` | Void, plus `stockBack` | Keep the order and save this as its `void`. Add every `stockBack` amount to stock. When `refund` is not 0, add a cash move: id `void-` and the order's id, kind `sale`, label `Refund for order #1045`, the same `by` and `time`, amount negative. An order that is already voided stays as it is |
 | `POST /restocks` | See below | Add `amount` to stock, raise `full` to the new stock if that is higher, set `unitCost`, and save `expense` as in the next row |
 | `POST /expenses` | Expense | Save. When `fromVault` is true, also add a cash move: kind `expense`, the expense's id and label, amount negative |
+| `PUT /expenses/{id}` | Expense | Replace. Leave the cash moves alone: the app sends their change itself |
+| `DELETE /expenses/{id}` | | Delete. Leave the cash moves alone here too |
 | `POST /cash-moves` | Cash move | Save. One of kind `opening` is cash added when the day is started; send it back in `cashMoves` beside the computed one |
+| `PUT /cash-moves/{id}` | Cash move | Replace. Sent when an expense paid from the vault was corrected |
+| `DELETE /cash-moves/{id}` | | Delete |
+| `PUT /files/gcash-qr` | `{"id": "gcash-qr", "data": "iVBOR..."}` | Save. `data` is a PNG picture in base64, up to about 1.1 MB of text |
+| `DELETE /files/gcash-qr` | | Delete |
 | `PUT /settings` | Settings | Save |
 
 `stockUsed` is `{"beans": 18, "milk": 210, "cup12": 1}`. The coffee is already
@@ -124,21 +139,25 @@ level that counts as full), `low` (restock at or below), `unitCost`, `color`
 Keep the hashes as sent; the PIN itself never leaves the tablet.
 
 **Order**: `id`, `number`, `time`, `customer` (may be empty), `cashier` (name), `status`
-(`preparing`, `ready`, `done`), `payment` (`null` until paid), `lines`.
+(`preparing`, `ready`, `done`), `payment` (`null` until paid), `void` (`null` unless
+voided), `lines`.
 Each line: `itemId`, `name`, `basePrice`, `size` (a copy of the cup size, `null` for
 pastry), `sweetness` (percent), `addOns` (copies), `quantity`, `total`.
 Keep the copies as sent; later price changes must not change old orders.
 
 **Payment**: `paidAt`, `method` (`cash`, `gcash`, `card`), `discount`, `tendered`, `total`.
 
+**Void**: `time`, `by` (the owner who allowed it), `reason`, `refund` (cash that went back
+out of the vault, 0 when none). A voided order keeps its payment but is no sale.
+
 **Cash move**: `id`, `kind` (`opening`, `sale`, `expense`, `count`, `other`), `label`,
-`amount` (negative when money leaves), `time`.
+`amount` (negative when money leaves), `time`, `by` (who recorded it, may be empty).
 
 **Expense**: `id`, `category` (`ingredients`, `salaries`, `rent`, `utilities`, `other`),
-`label`, `amount`, `time`, `fromVault`.
+`label`, `amount`, `time`, `fromVault`, `by` (may be empty).
 
 **Settings**: `payLater`, `methods` (accepted besides cash), `discountOn`,
-`discountPercent`, `receipt`: `shopName`, `address`, `footer`, `paperMm`,
+`discountPercent`, `lockMinutes` (0 is never), `receipt`: `shopName`, `address`, `footer`, `paperMm`,
 `autoPrint`, `openDrawer`.
 
 ## Not decided yet

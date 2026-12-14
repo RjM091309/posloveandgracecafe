@@ -56,6 +56,8 @@ class CafeApp extends StatelessWidget {
       title: 'Love & Grace Cafe',
       debugShowCheckedModeBanner: false,
       theme: cafeTheme(),
+      // Above the dialogs too, so any touch counts as someone using the tablet.
+      builder: (_, child) => Listener(onPointerDown: (_) => store.touched(), child: child),
       home: const Shell(),
     ),
   );
@@ -77,17 +79,37 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (ModalRoute.of(context)?.isCurrent ?? true) Cafe.read(context).checkDay();
   }
 
+  /// Back to the login screen when the tablet was left alone. The current order
+  /// stays in the cart.
+  void _checkLock() {
+    final store = Cafe.read(context);
+    if (!store.leftAlone) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    store.logOut();
+  }
+
+  /// A keyboard plugged into the tablet counts as a touch.
+  bool _typed(KeyEvent _) {
+    Cafe.read(context).touched();
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _clock = Timer.periodic(const Duration(minutes: 1), (_) => _checkDay());
+    HardwareKeyboard.instance.addHandler(_typed);
+    _clock = Timer.periodic(const Duration(minutes: 1), (_) {
+      _checkLock();
+      _checkDay();
+    });
   }
 
   @override
   void dispose() {
     _clock.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_typed);
     super.dispose();
   }
 
@@ -99,6 +121,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     // Android can bring the bars back while another app was in front.
     _fullScreen();
+    _checkLock();
     _checkDay();
   }
 
@@ -135,14 +158,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       ..add(_tab)
       ..retainAll(tabs);
     final wide = MediaQuery.sizeOf(context).width >= 700;
-    final toMake = store.orders.where((o) => o.status == OrderStatus.preparing).length;
+    final toMake = store.orders.where((o) => o.isOpen && o.status == OrderStatus.preparing).length;
     final low = store.ingredients.where((i) => i.isLow).length;
-    final outbox = store.outbox;
-    final unsent = outbox == null ? 0 : outbox.refused.length + (outbox.error == null ? 0 : outbox.waiting.length);
     int badge(int i) => switch (i) {
       1 => toMake,
       2 => low,
-      6 => unsent,
+      6 => store.unsaved,
       _ => 0,
     };
 
@@ -199,7 +220,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       ],
     );
 
-    final body = OpenTab(open: (tab) => setState(() => _tab = tab), child: stack);
+    final body = OpenTab(
+      open: (tab) => setState(() => _tab = tab),
+      child: Column(
+        children: [
+          if (store.unsaved > 0) _NotSaved(store),
+          Expanded(child: stack),
+        ],
+      ),
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -244,6 +273,44 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 ),
               ),
             ),
+    );
+  }
+}
+
+/// On every screen and for everyone, since a sale that is not saved is lost when
+/// the app closes.
+class _NotSaved extends StatelessWidget {
+  const _NotSaved(this.store);
+  final CafeStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = store.unsaved;
+    final waits = store.api is CafeApi && store.outbox!.refused.isEmpty;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        color: C.red,
+        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.white),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                '$n ${n == 1 ? 'change is' : 'changes are'} not saved. Do not close the app. '
+                '${waits ? 'Check the Wi-Fi.' : 'Tell the owner.'}',
+                style: T.strong.copyWith(color: Colors.white),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: store.outbox!.retry,
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

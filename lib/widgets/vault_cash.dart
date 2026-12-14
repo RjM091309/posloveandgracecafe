@@ -117,7 +117,7 @@ class CashMoveLine extends StatelessWidget {
           width: 76,
           child: Text(clock(move.time), style: T.small.copyWith(fontFeatures: tabular)),
         ),
-        Expanded(child: Text(move.label, style: T.body)),
+        Expanded(child: Text(move.text, style: T.body)),
         if (move.amount == 0)
           const Text('No change', style: T.small)
         else
@@ -166,6 +166,23 @@ class _CashCountPanelState extends State<CashCountPanel> {
     Cafe.of(context).saveCount(counted);
     _reset();
     toast(context, 'Cash count saved: ${peso(counted)}');
+  }
+
+  /// For when everything was taken out. Asked first, since an empty form and an
+  /// empty vault look the same.
+  Future<void> _saveEmpty(int expected) async {
+    final sure = await confirm(
+      context,
+      title: 'Is the vault empty?',
+      text: expected == 0
+          ? 'This saves a count of ₱0.00.'
+          : 'This saves a count of ₱0.00, ${expected > 0 ? 'short' : 'over'} by ${peso(expected.abs())}. '
+                'If you took cash out for the bank, record it with Cash out instead.',
+      action: 'Yes, it is empty',
+    );
+    if (!sure || !mounted) return;
+    Cafe.of(context).saveCount(0);
+    toast(context, 'Cash count saved: ${peso(0)}');
   }
 
   void _reset() => setState(() => _count.updateAll((_, _) => 0));
@@ -256,6 +273,8 @@ class _CashCountPanelState extends State<CashCountPanel> {
           ],
           const SizedBox(height: 12),
           FilledButton(onPressed: counted == 0 ? null : () => _save(counted, diff), child: const Text('Save count')),
+          if (counted == 0)
+            TextButton(onPressed: () => _saveEmpty(expected), child: const Text('The vault is empty')),
         ],
       ),
     );

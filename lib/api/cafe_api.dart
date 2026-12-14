@@ -38,6 +38,9 @@ abstract interface class ShopApi {
   /// Cash moves from [from] up to, not including, [to], and the vault total
   /// just before them.
   Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to);
+
+  /// Orders placed or paid from [from] up to, not including, [to], as saved.
+  Future<List<Json>> orders(DateTime from, DateTime to);
   void close();
 }
 
@@ -69,10 +72,18 @@ class CafeApi implements ShopApi {
   @override
   Future<Json> send(Change c) => _call(c.method, c.path, c.body);
 
+  static String _span(DateTime from, DateTime to) =>
+      'from=${from.toUtc().toIso8601String()}&to=${to.toUtc().toIso8601String()}';
+
+  @override
+  Future<List<Json>> orders(DateTime from, DateTime to) async {
+    final reply = await _call('GET', '/orders?${_span(from, to)}', null);
+    return (reply['orders'] as List? ?? const []).cast<Json>();
+  }
+
   @override
   Future<(int, List<CashMove>)> cashHistory(DateTime from, DateTime to) async {
-    String utc(DateTime t) => t.toUtc().toIso8601String();
-    final reply = await _call('GET', '/cash-moves?from=${utc(from)}&to=${utc(to)}', null);
+    final reply = await _call('GET', '/cash-moves?${_span(from, to)}', null);
     try {
       return (
         (reply['before'] as num).toInt(),
@@ -126,7 +137,7 @@ class Outbox {
 
   final waiting = <Change>[];
 
-  /// Changes the server said no to, with its reason.
+  /// Changes that were refused or went wrong, with the reason.
   final refused = <(Change, String)>[];
 
   /// Why the last try failed, or null while things are going through.
@@ -185,6 +196,11 @@ class Outbox {
         }
         waiting.removeAt(0);
         refused.add((c, e.message));
+      } catch (e) {
+        // Not foreseen. Set it aside, or nothing after it would ever be saved.
+        if (_closed) return;
+        waiting.removeAt(0);
+        refused.add((c, 'Something went wrong while saving this. $e'));
       }
       _onChange();
     }
